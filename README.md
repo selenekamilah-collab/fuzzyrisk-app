@@ -146,17 +146,5 @@ Institución: TecNM — Instituto Tecnológico de Tijuana
 
 ⭐ Proyecto desarrollado para la materia de Sistemas Difusos Inteligentes — Maestría en Inteligencia Artificial, 2026.
 
-text
 
 ---
-
-### 📋 PASO 2: Subir el README a GitHub
-
-Una vez guardado el archivo en VS Code, ejecuta en la terminal (asegúrate de estar en `C:\fuzzyrisk-app`):
-
-```powershell
-git add README.md
-git commit -m "Docs: Agregar README profesional del proyecto"
-git push
-📋 PASO 3: Verificar en GitHub
-Entra a https://github.com/selenekamilah-collab/fuzzyrisk-app y recarga la página. Ahora deberías ver el README renderizado con todos los badges, tablas y la estructura del proyecto. Se verá como la portada oficial de tu repositorio.
