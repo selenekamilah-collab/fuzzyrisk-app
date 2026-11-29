@@ -816,10 +816,6 @@ def _section_cover(ctx, styles):
     ]))
     summary.hAlign = "CENTER"
     story.extend([summary, Spacer(1, 0.45 * units.cm)])
-    story.append(Paragraph(
-        "Documento generado automáticamente por la aplicación FuzzyRisk",
-        styles["note"],
-    ))
     story.append(PageBreak())
     return story
 
