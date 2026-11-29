@@ -1,0 +1,13 @@
+streamlit
+pandas
+numpy
+matplotlib
+scikit-fuzzy
+networkx
+scikit-learn
+scipy
+reportlab
+supabase
+python-dotenv
+pillow
+python-pptx
