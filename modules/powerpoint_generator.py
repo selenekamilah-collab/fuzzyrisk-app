@@ -2295,17 +2295,23 @@ def generate_presentation_pdf(df):
     """
     from xml.sax.saxutils import escape
 
+    import re
+
     import pptx
     from pptx.shapes.picture import Picture as PptxPicture
     from reportlab.lib import colors
+    from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
     from reportlab.lib.pagesizes import landscape, letter
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import cm
+    from reportlab.pdfgen import canvas
     from reportlab.platypus import (
         Image as ReportLabImage,
+        KeepTogether,
         PageBreak,
         Paragraph,
         SimpleDocTemplate,
+        Spacer,
         Table as ReportLabTable,
         TableStyle,
     )
@@ -2317,26 +2323,65 @@ def generate_presentation_pdf(df):
     available_height = page_size[1] - 2 * margin_y
     max_image_width = 18 * cm
     max_image_height = 10 * cm
+    header_height = 1.5 * cm
+    footer_line_y = 0.75 * cm
+
+    def _header_footer(canvas, doc):
+        """Dibuja la cabecera azul y el pie de página en cada hoja."""
+        page_width, page_height = page_size
+        canvas.saveState()
+
+        canvas.setFillColor(colors.HexColor("#003366"))
+        canvas.rect(
+            0,
+            page_height - header_height,
+            page_width,
+            header_height,
+            stroke=0,
+            fill=1,
+        )
+        canvas.setFillColor(colors.white)
+        canvas.setFont("Helvetica-Bold", 10)
+        canvas.drawString(
+            margin_x,
+            page_height - 0.93 * cm,
+            "FuzzyRisk · Sistemas Difusos Inteligentes",
+        )
+
+        canvas.setStrokeColor(colors.HexColor("#C9A961"))
+        canvas.setLineWidth(2)
+        canvas.line(0, footer_line_y, page_width, footer_line_y)
+
+        canvas.setFillColor(colors.HexColor("#003366"))
+        canvas.setFont("Helvetica", 9)
+        canvas.drawRightString(
+            page_width - margin_x,
+            0.38 * cm,
+            f"Página {doc.page}",
+        )
+        canvas.restoreState()
 
     sample_styles = getSampleStyleSheet()
     title_style = ParagraphStyle(
         "FRPdfSlideTitle",
         parent=sample_styles["Title"],
         fontName="Helvetica-Bold",
-        fontSize=20,
-        leading=24,
+        fontSize=22,
+        leading=26,
         textColor=colors.HexColor("#003366"),
         alignment=0,
-        spaceAfter=10,
+        spaceAfter=15,
     )
     body_style = ParagraphStyle(
         "FRPdfSlideBody",
         parent=sample_styles["BodyText"],
         fontName="Helvetica",
         fontSize=11,
-        leading=14,
-        textColor=colors.black,
-        spaceAfter=4,
+        leading=16,
+        textColor=colors.HexColor("#333333"),
+        alignment=TA_JUSTIFY,
+        spaceBefore=0,
+        spaceAfter=2,
     )
     table_header_style = ParagraphStyle(
         "FRPdfTableHeader",
@@ -2345,6 +2390,7 @@ def generate_presentation_pdf(df):
         fontSize=9,
         leading=11,
         textColor=colors.white,
+        alignment=TA_CENTER,
         spaceAfter=0,
     )
     table_body_style = ParagraphStyle(
@@ -2354,8 +2400,52 @@ def generate_presentation_pdf(df):
         fontSize=9,
         leading=11,
         textColor=colors.black,
+        alignment=TA_CENTER,
         spaceAfter=0,
     )
+
+    def _build_image_frame(image, padding=6):
+        """Envuelve una imagen en una tabla 1x1 con marco gris claro."""
+        frame = ReportLabTable(
+            [[image]],
+            colWidths=[image.drawWidth + 2 * padding],
+        )
+        frame.setStyle(TableStyle([
+            ("BOX", (0, 0), (-1, -1), 1, colors.HexColor("#CCCCCC")),
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), padding),
+            ("RIGHTPADDING", (0, 0), (-1, -1), padding),
+            ("TOPPADDING", (0, 0), (-1, -1), padding),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), padding),
+        ]))
+        frame.hAlign = "CENTER"
+        return frame
+
+    def _fit_slide(flowables, figures):
+        """Reduce las imágenes si el conjunto no cabe en una sola página."""
+        def _group_height():
+            total = 0
+            for flowable in flowables:
+                _, height = flowable.wrap(
+                    available_width, available_height
+                )
+                total += height
+                total += flowable.getSpaceBefore()
+                total += flowable.getSpaceAfter()
+            return total
+
+        for _ in range(48):
+            if _group_height() <= available_height - 24:
+                break
+            if not figures:
+                break
+            for figure in figures:
+                image = figure["image"]
+                image.drawWidth *= 0.92
+                image.drawHeight *= 0.92
+                flowables[figure["index"]] = _build_image_frame(image)
+        return flowables
 
     buffer = io.BytesIO()
     try:
@@ -2367,6 +2457,8 @@ def generate_presentation_pdf(df):
             if slide_index:
                 story.append(PageBreak())
 
+            slide_story = []
+            slide_figures = []
             title_shape = slide.shapes.title
             title_shape_id = (
                 title_shape.shape_id if title_shape is not None else None
@@ -2374,10 +2466,12 @@ def generate_presentation_pdf(df):
             if title_shape is not None and title_shape.has_text_frame:
                 title_text = title_shape.text_frame.text.strip()
                 if title_text:
-                    story.append(Paragraph(
+                    slide_story.append(Spacer(1, 0.5 * cm))
+                    slide_story.append(Paragraph(
                         escape(title_text).replace("\n", "<br/>"),
                         title_style,
                     ))
+                    slide_story.append(Spacer(1, 0.5 * cm))
 
             for shape in slide.shapes:
                 if shape.shape_id == title_shape_id:
@@ -2453,8 +2547,14 @@ def generate_presentation_pdf(df):
                                     "GRID",
                                     (0, 0),
                                     (-1, -1),
-                                    0.4,
-                                    colors.HexColor("#C9A961"),
+                                    0.5,
+                                    colors.HexColor("#CCCCCC"),
+                                ),
+                                (
+                                    "ALIGN",
+                                    (0, 0),
+                                    (-1, -1),
+                                    "CENTER",
                                 ),
                                 (
                                     "VALIGN",
@@ -2466,25 +2566,25 @@ def generate_presentation_pdf(df):
                                     "LEFTPADDING",
                                     (0, 0),
                                     (-1, -1),
-                                    4,
+                                    8,
                                 ),
                                 (
                                     "RIGHTPADDING",
                                     (0, 0),
                                     (-1, -1),
-                                    4,
+                                    8,
                                 ),
                                 (
                                     "TOPPADDING",
                                     (0, 0),
                                     (-1, -1),
-                                    3,
+                                    8,
                                 ),
                                 (
                                     "BOTTOMPADDING",
                                     (0, 0),
                                     (-1, -1),
-                                    3,
+                                    8,
                                 ),
                             ]
                             if len(rows) > 1:
@@ -2494,15 +2594,15 @@ def generate_presentation_pdf(df):
                                     (-1, -1),
                                     [
                                         colors.white,
-                                        colors.HexColor("#EAF1F8"),
+                                        colors.HexColor("#F5F5F5"),
                                     ],
                                 ))
                             table_flowable.setStyle(
                                 TableStyle(table_commands)
                             )
-                            table_flowable.spaceBefore = 6
+                            table_flowable.spaceBefore = 8
                             table_flowable.spaceAfter = 8
-                            story.append(table_flowable)
+                            slide_story.append(table_flowable)
                         continue
 
                     if isinstance(shape, PptxPicture):
@@ -2532,9 +2632,14 @@ def generate_presentation_pdf(df):
                         image.drawWidth = image.imageWidth * scale
                         image.drawHeight = image.imageHeight * scale
                         image.hAlign = "CENTER"
-                        image.spaceBefore = 6
-                        image.spaceAfter = 8
-                        story.append(image)
+
+                        slide_story.append(Spacer(1, 0.25 * cm))
+                        slide_story.append(_build_image_frame(image))
+                        slide_figures.append({
+                            "index": len(slide_story) - 1,
+                            "image": image,
+                        })
+                        slide_story.append(Spacer(1, 0.25 * cm))
                         continue
 
                     if getattr(shape, "has_text_frame", False):
@@ -2542,16 +2647,28 @@ def generate_presentation_pdf(df):
                             text = paragraph.text.strip()
                             if not text:
                                 continue
+                            if text.startswith(
+                                "FuzzyRisk · Sistema Experto Difuso"
+                            ):
+                                continue
+                            if re.fullmatch(
+                                r"\d{1,2}\s*/\s*\d{1,2}", text
+                            ):
+                                continue
                             safe_text = escape(text)
                             safe_text = safe_text.replace("\n", "<br/>")
                             safe_text = safe_text.replace(
                                 "\x0b", "<br/>"
                             )
-                            story.append(Paragraph(
+                            slide_story.append(Paragraph(
                                 safe_text, body_style
                             ))
                 except Exception:
                     continue
+
+            if slide_story:
+                slide_story = _fit_slide(slide_story, slide_figures)
+                story.append(KeepTogether(slide_story))
 
         pdf_doc = SimpleDocTemplate(
             buffer,
@@ -2562,8 +2679,14 @@ def generate_presentation_pdf(df):
             bottomMargin=margin_y,
             title="FuzzyRisk - Presentación",
             author=PROJECT_AUTHOR,
+            onFirstPage=_header_footer,
+            onLaterPages=_header_footer,
         )
-        pdf_doc.build(story)
+        pdf_doc.build(
+            story,
+            onFirstPage=_header_footer,
+            onLaterPages=_header_footer,
+        )
         return buffer.getvalue()
     except Exception as error:
         error_buffer = io.BytesIO()
