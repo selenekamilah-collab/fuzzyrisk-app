@@ -941,7 +941,7 @@ with tab_u6:
                 key="u6_descargar_presentacion",
             )
         if st.button(
-            "📊 Generar Presentación PDF",
+            "📊 Presentación Lite PDF",
             key="u6_generar_presentacion_pdf",
             width="stretch",
         ):
