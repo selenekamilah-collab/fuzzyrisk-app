@@ -940,6 +940,31 @@ with tab_u6:
                 df,
                 key="u6_descargar_presentacion",
             )
+        if st.button(
+            "📊 Generar Presentación PDF",
+            key="u6_generar_presentacion_pdf",
+            width="stretch",
+        ):
+            try:
+                import modules.powerpoint_generator as pptx_generator
+
+                pdf_presentacion = (
+                    pptx_generator.generate_presentation_pdf(df)
+                )
+            except Exception as error:
+                st.error(
+                    "No fue posible generar la presentación PDF: "
+                    f"{error}"
+                )
+            else:
+                st.download_button(
+                    "⬇️ Descargar Presentación PDF",
+                    data=pdf_presentacion,
+                    file_name="FuzzyRisk_Presentacion.pdf",
+                    mime="application/pdf",
+                    key="u6_descargar_presentacion_pdf",
+                    width="stretch",
+                )
 
     st.info(
         "El PDF se genera con ReportLab y la presentación con python-pptx, "

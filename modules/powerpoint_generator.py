@@ -2277,3 +2277,330 @@ def generate_presentation(df):
     except Exception as error:
         plt.close("all")
         return _minimal_error_presentation(error)
+
+
+def generate_presentation_pdf(df):
+    """Convierte la presentación PowerPoint de FuzzyRisk en un PDF.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Alertas utilizadas para construir la presentación.
+
+    Returns
+    -------
+    bytes
+        Contenido binario de un PDF con las diapositivas convertidas. Ante
+        cualquier excepción retorna un PDF mínimo de una página con el error.
+    """
+    from xml.sax.saxutils import escape
+
+    import pptx
+    from pptx.shapes.picture import Picture as PptxPicture
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import landscape, letter
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import cm
+    from reportlab.platypus import (
+        Image as ReportLabImage,
+        PageBreak,
+        Paragraph,
+        SimpleDocTemplate,
+        Table as ReportLabTable,
+        TableStyle,
+    )
+
+    page_size = landscape(letter)
+    margin_x = 1.8 * cm
+    margin_y = 1.6 * cm
+    available_width = page_size[0] - 2 * margin_x
+    available_height = page_size[1] - 2 * margin_y
+    max_image_width = 18 * cm
+    max_image_height = 10 * cm
+
+    sample_styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "FRPdfSlideTitle",
+        parent=sample_styles["Title"],
+        fontName="Helvetica-Bold",
+        fontSize=20,
+        leading=24,
+        textColor=colors.HexColor("#003366"),
+        alignment=0,
+        spaceAfter=10,
+    )
+    body_style = ParagraphStyle(
+        "FRPdfSlideBody",
+        parent=sample_styles["BodyText"],
+        fontName="Helvetica",
+        fontSize=11,
+        leading=14,
+        textColor=colors.black,
+        spaceAfter=4,
+    )
+    table_header_style = ParagraphStyle(
+        "FRPdfTableHeader",
+        parent=body_style,
+        fontName="Helvetica-Bold",
+        fontSize=9,
+        leading=11,
+        textColor=colors.white,
+        spaceAfter=0,
+    )
+    table_body_style = ParagraphStyle(
+        "FRPdfTableBody",
+        parent=body_style,
+        fontName="Helvetica",
+        fontSize=9,
+        leading=11,
+        textColor=colors.black,
+        spaceAfter=0,
+    )
+
+    buffer = io.BytesIO()
+    try:
+        pptx_bytes = generate_presentation(df)
+        prs = pptx.Presentation(io.BytesIO(pptx_bytes))
+        story = []
+
+        for slide_index, slide in enumerate(prs.slides):
+            if slide_index:
+                story.append(PageBreak())
+
+            title_shape = slide.shapes.title
+            title_shape_id = (
+                title_shape.shape_id if title_shape is not None else None
+            )
+            if title_shape is not None and title_shape.has_text_frame:
+                title_text = title_shape.text_frame.text.strip()
+                if title_text:
+                    story.append(Paragraph(
+                        escape(title_text).replace("\n", "<br/>"),
+                        title_style,
+                    ))
+
+            for shape in slide.shapes:
+                if shape.shape_id == title_shape_id:
+                    continue
+                try:
+                    if getattr(shape, "has_table", False):
+                        rows = []
+                        table = shape.table
+                        for row_index, row in enumerate(table.rows):
+                            cells = []
+                            for cell in row.cells:
+                                cell_text = (cell.text or "").strip()
+                                safe_text = escape(cell_text)
+                                safe_text = safe_text.replace("\n", "<br/>")
+                                safe_text = safe_text.replace(
+                                    "\x0b", "<br/>"
+                                )
+                                cell_style = (
+                                    table_header_style
+                                    if row_index == 0
+                                    else table_body_style
+                                )
+                                cells.append(Paragraph(
+                                    safe_text or " ", cell_style
+                                ))
+                            if cells:
+                                rows.append(cells)
+
+                        if rows:
+                            column_count = max(
+                                len(row) for row in rows
+                            )
+                            for row in rows:
+                                while len(row) < column_count:
+                                    row.append(Paragraph(
+                                        " ", table_body_style
+                                    ))
+                            column_width = (
+                                available_width / column_count
+                            )
+                            table_flowable = ReportLabTable(
+                                rows,
+                                colWidths=[column_width] * column_count,
+                                repeatRows=1,
+                                hAlign="CENTER",
+                            )
+                            table_commands = [
+                                (
+                                    "BACKGROUND",
+                                    (0, 0),
+                                    (-1, 0),
+                                    colors.HexColor("#003366"),
+                                ),
+                                (
+                                    "TEXTCOLOR",
+                                    (0, 0),
+                                    (-1, 0),
+                                    colors.white,
+                                ),
+                                (
+                                    "FONTNAME",
+                                    (0, 0),
+                                    (-1, 0),
+                                    "Helvetica-Bold",
+                                ),
+                                (
+                                    "FONTSIZE",
+                                    (0, 0),
+                                    (-1, -1),
+                                    9,
+                                ),
+                                (
+                                    "GRID",
+                                    (0, 0),
+                                    (-1, -1),
+                                    0.4,
+                                    colors.HexColor("#C9A961"),
+                                ),
+                                (
+                                    "VALIGN",
+                                    (0, 0),
+                                    (-1, -1),
+                                    "MIDDLE",
+                                ),
+                                (
+                                    "LEFTPADDING",
+                                    (0, 0),
+                                    (-1, -1),
+                                    4,
+                                ),
+                                (
+                                    "RIGHTPADDING",
+                                    (0, 0),
+                                    (-1, -1),
+                                    4,
+                                ),
+                                (
+                                    "TOPPADDING",
+                                    (0, 0),
+                                    (-1, -1),
+                                    3,
+                                ),
+                                (
+                                    "BOTTOMPADDING",
+                                    (0, 0),
+                                    (-1, -1),
+                                    3,
+                                ),
+                            ]
+                            if len(rows) > 1:
+                                table_commands.append((
+                                    "ROWBACKGROUNDS",
+                                    (0, 1),
+                                    (-1, -1),
+                                    [
+                                        colors.white,
+                                        colors.HexColor("#EAF1F8"),
+                                    ],
+                                ))
+                            table_flowable.setStyle(
+                                TableStyle(table_commands)
+                            )
+                            table_flowable.spaceBefore = 6
+                            table_flowable.spaceAfter = 8
+                            story.append(table_flowable)
+                        continue
+
+                    if isinstance(shape, PptxPicture):
+                        image = ReportLabImage(
+                            io.BytesIO(shape.image.blob)
+                        )
+                        slide_width = getattr(prs, "slide_width", 0)
+                        slide_height = getattr(prs, "slide_height", 0)
+                        if slide_width and slide_height:
+                            layout_scale = min(
+                                available_width / slide_width,
+                                available_height / slide_height,
+                            )
+                            target_width = shape.width * layout_scale
+                            target_height = shape.height * layout_scale
+                        else:
+                            target_width = image.imageWidth
+                            target_height = image.imageHeight
+                        scale = min(
+                            target_width / image.imageWidth,
+                            target_height / image.imageHeight,
+                            max_image_width / image.imageWidth,
+                            max_image_height / image.imageHeight,
+                        )
+                        if scale <= 0:
+                            scale = 1.0
+                        image.drawWidth = image.imageWidth * scale
+                        image.drawHeight = image.imageHeight * scale
+                        image.hAlign = "CENTER"
+                        image.spaceBefore = 6
+                        image.spaceAfter = 8
+                        story.append(image)
+                        continue
+
+                    if getattr(shape, "has_text_frame", False):
+                        for paragraph in shape.text_frame.paragraphs:
+                            text = paragraph.text.strip()
+                            if not text:
+                                continue
+                            safe_text = escape(text)
+                            safe_text = safe_text.replace("\n", "<br/>")
+                            safe_text = safe_text.replace(
+                                "\x0b", "<br/>"
+                            )
+                            story.append(Paragraph(
+                                safe_text, body_style
+                            ))
+                except Exception:
+                    continue
+
+        pdf_doc = SimpleDocTemplate(
+            buffer,
+            pagesize=page_size,
+            leftMargin=margin_x,
+            rightMargin=margin_x,
+            topMargin=margin_y,
+            bottomMargin=margin_y,
+            title="FuzzyRisk - Presentación",
+            author=PROJECT_AUTHOR,
+        )
+        pdf_doc.build(story)
+        return buffer.getvalue()
+    except Exception as error:
+        error_buffer = io.BytesIO()
+        error_title_style = ParagraphStyle(
+            "FRPdfErrorTitle",
+            parent=sample_styles["Title"],
+            fontName="Helvetica-Bold",
+            fontSize=20,
+            leading=24,
+            textColor=colors.HexColor("#003366"),
+            alignment=0,
+            spaceAfter=10,
+        )
+        error_body_style = ParagraphStyle(
+            "FRPdfErrorBody",
+            parent=sample_styles["BodyText"],
+            fontName="Helvetica",
+            fontSize=11,
+            leading=14,
+            textColor=colors.black,
+        )
+        error_message = str(error).strip() or "Error desconocido"
+        error_doc = SimpleDocTemplate(
+            error_buffer,
+            pagesize=page_size,
+            leftMargin=margin_x,
+            rightMargin=margin_x,
+            topMargin=margin_y,
+            bottomMargin=margin_y,
+            title="FuzzyRisk - Error en la presentación PDF",
+            author=PROJECT_AUTHOR,
+        )
+        error_doc.build([
+            Paragraph(
+                "FuzzyRisk · Error al generar la presentación PDF",
+                error_title_style,
+            ),
+            Paragraph(escape(error_message), error_body_style),
+        ])
+        return error_buffer.getvalue()
