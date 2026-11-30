@@ -591,6 +591,41 @@ with tab_u2:
         "Funciones de membresía para reputación, severidad y prioridad",
     )
 
+    st.markdown("---")
+    st.subheader("🔗 Operaciones entre Conjuntos Difusos")
+    st.write(
+        "La Unión (max), Intersección (min) y Complemento (1-μ) son las "
+        "operaciones básicas de la lógica difusa (Zadeh, 1965)."
+    )
+    opcion_operaciones = st.selectbox(
+        "Selecciona los conjuntos difusos a comparar",
+        ("IP: Mala vs Buena", "Severidad: Baja vs Crítica"),
+        key="u2_operaciones_selector",
+    )
+    parametros_operaciones = {
+        "IP: Mala vs Buena": ("ip", "Mala", "Buena"),
+        "Severidad: Baja vs Crítica": ("severidad", "Baja", "Crítica"),
+    }
+    universo_ops, conjunto_a, conjunto_b = parametros_operaciones[
+        opcion_operaciones
+    ]
+    try:
+        with st.spinner("Calculando unión, intersección y complemento..."):
+            figura_operaciones = fl.plot_set_operations(
+                universe_key=universo_ops,
+                set_a=conjunto_a,
+                set_b=conjunto_b,
+            )
+    except Exception as exc:
+        st.warning(
+            f"No fue posible graficar las operaciones difusas: {exc}"
+        )
+    else:
+        _render_figure(
+            figura_operaciones,
+            f"Operaciones entre conjuntos difusos: {opcion_operaciones}",
+        )
+
     universos = fl.get_universes()
     universo_prioridad = universos["prioridad"]
     tipo_mf, parametros_mf = fl.PRIORIDAD_MFS["Urgente"]
@@ -647,6 +682,85 @@ with tab_u3:
         columns=["Severidad Baja", "Severidad Media", "Severidad Crítica"],
     )
     st.table(matriz_reglas)
+
+    st.markdown("---")
+    st.subheader("🔥 Relación Difusa R: X × Y → [0,1]")
+    st.write(
+        "La relación difusa es el producto cartesiano entre los antecedentes "
+        "de una regla. Cada celda R(x,y) = min(μ_A(x), μ_B(y)) representa el "
+        "grado de activación de la regla."
+    )
+    regla_seleccionada = st.slider(
+        "Selecciona la regla (0-8)",
+        min_value=0,
+        max_value=8,
+        value=0,
+        step=1,
+        key="u3_regla_slider",
+    )
+    try:
+        nombre_regla_actual = fl.get_fuzzy_relation_matrix(
+            rule_index=regla_seleccionada,
+            resolution=2,
+        )[3]
+    except Exception as exc:
+        nombre_regla_actual = "No disponible"
+        st.warning(f"No fue posible identificar la regla: {exc}")
+    st.info(f"Regla {regla_seleccionada}: {nombre_regla_actual}")
+
+    if st.button(
+        "🔥 Graficar Matriz de Relación",
+        key="u3_btn_relacion",
+    ):
+        try:
+            with st.spinner("Construyendo la matriz de relación difusa..."):
+                st.session_state["u3_relacion_fig"] = (
+                    fl.plot_fuzzy_relation_heatmap(
+                        rule_index=regla_seleccionada
+                    )
+                )
+        except Exception as exc:
+            st.warning(
+                f"No fue posible graficar la relación difusa: {exc}"
+            )
+
+    figura_relacion = st.session_state.get("u3_relacion_fig")
+    if figura_relacion is not None:
+        _render_figure(
+            figura_relacion,
+            "Mapa de calor de la relación difusa R(x,y)",
+        )
+
+    with st.expander(
+        "ℹ️ ¿Qué es la Composición Max-Min vs Max-Product?"
+    ):
+        st.markdown(
+            """
+            **Composición Max-Min (Mamdani clásico)**
+
+            - La conjunción AND se evalúa con `min(μ_A, μ_B)`.
+            - Las reglas activadas se agregan con `max(...)`.
+            - Cada regla queda limitada por la condición menos satisfecha,
+              por lo que la salida es conservadora.
+            - La matriz de relación usa esta implicación:
+              `R(x,y) = min(μ_A(x), μ_B(y))`.
+
+            **Composición Max-Product**
+
+            - La conjunción AND se evalúa con el producto `μ_A × μ_B`.
+            - La agregación entre reglas sigue siendo `max(...)`.
+            - Suaviza la transición entre reglas y reduce el peso de las
+              membresías bajas, sin el corte abrupto del mínimo.
+
+            **Efecto en los resultados**
+
+            Ambas composiciones comparten las 9 reglas y la defuzzificación,
+            pero producen prioridades distintas. En esta aplicación
+            `Prioridad_Mamdani` usa Max-Min y `Prioridad_MaxProduct` usa
+            Max-Product, lo que permite comparar el efecto de cada operador
+            sobre el mismo conjunto de alertas.
+            """
+        )
 
     st.markdown("### Max-Min vs. Max-Product")
     col_min, col_producto = st.columns(2)
@@ -724,11 +838,26 @@ with tab_u4:
         except Exception as exc:
             st.error(f"No fue posible evaluar la alerta: {exc}")
         else:
-            st.session_state["evaluacion"] = {
+            sugeno_result = None
+            firing_strengths = {}
+            try:
+                sugeno_result, firing_strengths = (
+                    fl.evaluate_alert_sugeno(valor_ip, valor_severidad)
+                )
+            except Exception as exc:
+                st.warning(
+                    f"No fue posible evaluar con Sugeno (TSK): {exc}"
+                )
+
+            evaluacion_actual = {
                 "prioridad": prioridad,
                 "ip": valor_ip,
                 "severidad": valor_severidad,
             }
+            if sugeno_result is not None:
+                evaluacion_actual["sugeno"] = sugeno_result
+                evaluacion_actual["firing_strengths"] = firing_strengths
+            st.session_state["evaluacion"] = evaluacion_actual
 
     evaluacion = st.session_state.get("evaluacion")
     if evaluacion:
@@ -748,6 +877,74 @@ with tab_u4:
         st.caption(
             "El resultado permanece visible aunque cambies de pestaña. Vuelve a "
             "evaluar para actualizarlo con nuevos valores."
+        )
+
+    st.markdown("---")
+    st.subheader("🔬 Comparación de Modelos: Mamdani vs Sugeno (TSK)")
+    st.write(
+        "Sugeno usa consecuentes lineales (z = a·IP + b·SEV + c), lo que lo "
+        "hace más rápido computacionalmente pero menos interpretable. Es la "
+        "base de los sistemas Neuro-Fuzzy."
+    )
+
+    if evaluacion and "sugeno" in evaluacion:
+        col_mamdani, col_sugeno = st.columns(2)
+        col_mamdani.metric(
+            "Mamdani",
+            f"{evaluacion['prioridad']:.2f}",
+            help="Prioridad obtenida con inferencia Mamdani (Max-Min).",
+        )
+        col_sugeno.metric(
+            "Sugeno (TSK)",
+            f"{evaluacion['sugeno']:.2f}",
+            help=(
+                "Salida del sistema TSK; puede superar 100 por sus "
+                "consecuentes lineales."
+            ),
+        )
+
+        try:
+            figura_comparacion = fl.plot_mamdani_vs_sugeno(
+                evaluacion["prioridad"],
+                evaluacion["sugeno"],
+            )
+        except Exception as exc:
+            st.warning(
+                f"No fue posible graficar la comparación: {exc}"
+            )
+        else:
+            _render_figure(
+                figura_comparacion,
+                "Comparación entre prioridad Mamdani y Sugeno (TSK)",
+            )
+
+        with st.expander("🔍 Ver firing strengths de las 9 reglas"):
+            firing_strengths = evaluacion.get("firing_strengths", {})
+            if firing_strengths:
+                tabla_w = pd.DataFrame(
+                    {
+                        "Regla": list(firing_strengths.keys()),
+                        "Firing strength (w)": [
+                            round(float(valor), 6)
+                            for valor in firing_strengths.values()
+                        ],
+                    }
+                )
+                st.dataframe(
+                    tabla_w,
+                    width="stretch",
+                    hide_index=True,
+                )
+                st.caption(
+                    "Cada w_i corresponde al mínimo entre la membresía de la "
+                    "IP y la de la severidad para esa regla."
+                )
+            else:
+                st.info("Vuelve a evaluar la alerta para calcular los pesos.")
+    else:
+        st.info(
+            "Presiona «🔍 Evaluar Alerta» para comparar ambos modelos con los "
+            "valores actuales de los sliders."
         )
 
     st.markdown("---")
@@ -875,6 +1072,112 @@ with tab_u5:
             "El resumen incluye el promedio de Prioridad_Mamdani cuando esa "
             "columna ya fue calculada en la pestaña de inferencia."
         )
+
+        st.markdown("---")
+        st.subheader("🎯 Análisis de Perfiles por Tipo de Ataque")
+        st.write(
+            "¿Qué tipos de ataque concentran cada clúster? Esto permite "
+            "diseñar estrategias de defensa diferenciadas."
+        )
+
+        if "Tipo_Ataque" in df_con_clusters.columns:
+            try:
+                tabla_contingencia = pd.crosstab(
+                    df_con_clusters["Cluster_Asignado"],
+                    df_con_clusters["Tipo_Ataque"],
+                )
+            except Exception as exc:
+                st.warning(
+                    "No fue posible construir la tabla de contingencia: "
+                    f"{exc}"
+                )
+            else:
+                st.dataframe(
+                    tabla_contingencia,
+                    width="stretch",
+                )
+                try:
+                    colores_ataque = [
+                        "#003366",
+                        "#C9A961",
+                        "#E63946",
+                        "#2A9D8F",
+                        "#457B9D",
+                        "#F4A261",
+                        "#6A4C93",
+                    ]
+                    figura_perfiles, eje_perfiles = plt.subplots(
+                        figsize=(9, 4.8)
+                    )
+                    tabla_contingencia.plot(
+                        kind="bar",
+                        stacked=True,
+                        ax=eje_perfiles,
+                        color=[
+                            colores_ataque[i % len(colores_ataque)]
+                            for i in range(
+                                len(tabla_contingencia.columns)
+                            )
+                        ],
+                    )
+                    eje_perfiles.set_title(
+                        "Distribución de tipos de ataque por clúster",
+                        fontweight="bold",
+                    )
+                    eje_perfiles.set_xlabel("Clúster asignado")
+                    eje_perfiles.set_ylabel("Número de alertas")
+                    eje_perfiles.grid(True, axis="y", alpha=0.3)
+                    eje_perfiles.legend(
+                        title="Tipo de ataque",
+                        bbox_to_anchor=(1.02, 1),
+                        loc="upper left",
+                        fontsize=8,
+                    )
+                    figura_perfiles.tight_layout()
+                except Exception as exc:
+                    st.warning(
+                        "No fue posible graficar los perfiles por ataque: "
+                        f"{exc}"
+                    )
+                else:
+                    st.pyplot(
+                        figura_perfiles,
+                        alt=(
+                            "Distribución de tipos de ataque por clúster"
+                        ),
+                    )
+        else:
+            st.info(
+                "El dataset no contiene la columna Tipo_Ataque, por lo que no "
+                "es posible construir la tabla de contingencia."
+            )
+
+        with st.expander("ℹ️ ¿Qué es Gustafson-Kessel y por qué importa?"):
+            st.markdown(
+                """
+                **Gustafson-Kessel (GK)** es una extensión de Fuzzy C-Means
+                en la que cada clúster aprende su propia matriz de covarianza
+                `A_i` en lugar de usar la distancia euclidiana común.
+
+                - La distancia se calcula como
+                  `d²(x, v_i) = (x - v_i)ᵀ A_i (x - v_i)`, conocida como
+                  distancia de **Mahalanobis**.
+                - `A_i` se ajusta con la dispersión de los datos del clúster
+                  y se normaliza con `det(A_i) = ρ_i` para controlar su
+                  volumen.
+                - Esto permite detectar clústeres **elipsoidales**, con
+                  orientaciones y tamaños distintos, y tener en cuenta la
+                  correlación entre variables.
+
+                **¿Por qué importa?** FCM tiende a producir clústeres
+                esféricos y de tamaño similar. GK es más flexible cuando las
+                variables están correlacionadas o tienen escalas distintas.
+                El costo es una mayor complejidad computacional, más
+                parámetros y mayor sensibilidad al ruido en dimensiones
+                altas, por lo que aquí se usa FCM por su interpretabilidad
+                con dos variables.
+                """
+            )
 
     figura_fpc = st.session_state.get("fpc_fig")
     if figura_fpc is not None:

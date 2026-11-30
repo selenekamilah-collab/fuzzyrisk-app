@@ -1,9 +1,9 @@
 """Generación de la presentación PowerPoint de FuzzyRisk.
 
-La presentación resume el proyecto en 18 diapositivas y se adapta a los
+La presentación resume el proyecto en 22 diapositivas y se adapta a los
 indicadores del DataFrame: promedios de reputación y severidad, prioridad
-Mamdani, comparación Max-Min/Max-Product, tipo de ataque dominante y
-resultados de Fuzzy C-Means.
+Mamdani, comparación Max-Min/Max-Product, comparación con Sugeno (TSK),
+tipo de ataque dominante y resultados de Fuzzy C-Means.
 
 ``generate_presentation`` devuelve los bytes del archivo PPTX. Si ocurre un
 error, devuelve una presentación mínima de una diapositiva con el mensaje de
@@ -46,7 +46,7 @@ GRIS_CLARO = RGBColor(0xD9, 0xE2, 0xEC)
 
 SLIDE_WIDTH = Inches(13.333)
 SLIDE_HEIGHT = Inches(7.5)
-TOTAL_SLIDES = 18
+TOTAL_SLIDES = 22
 FONT_NAME = "Calibri"
 
 PROJECT_AUTHOR = "Selene Rodríguez Avilez"
@@ -882,7 +882,7 @@ def _slide_cover(prs, stats):
         Inches(6.95),
         Inches(11.5),
         Inches(0.3),
-        "TecNM Virtual · Sistemas Difusos Inteligentes",
+        "TecNM Virtual · Sistemas Difusos Inteligentes · 22 diapositivas",
         font_size=9,
         color=DORADO,
     )
@@ -898,9 +898,11 @@ def _slide_agenda(prs, stats):
         body,
         (
             "01 · Introducción: contexto, problema y justificación",
-            "02 · Marco teórico: conjuntos difusos y membresías",
-            "03 · Descripción del sistema: variables, reglas y arquitectura",
-            "04 · Resultados: superficie, comparación, clustering y análisis",
+            "02 · Marco teórico: conjuntos difusos, operaciones y membresías",
+            "03 · Descripción del sistema: variables, reglas y "
+            "relación difusa",
+            "04 · Resultados: superficie, Mamdani/Sugeno, "
+            "clustering y perfiles",
             "05 · Conclusiones, recomendaciones y trabajo futuro",
             "06 · Referencias y cierre",
         ),
@@ -1188,8 +1190,57 @@ def _slide_fuzzy_sets(prs, stats):
     )
 
 
+def _slide_set_operations(prs, stats):
+    """Diapositiva 7 (D6.5): operaciones entre conjuntos difusos."""
+    slide = _content_slide(prs, "Operaciones entre Conjuntos Difusos")
+    body = _body_frame(
+        slide, Inches(0.75), Inches(1.55), Inches(5.1), Inches(4.9)
+    )
+    _add_bullets(
+        body,
+        (
+            "Unión (A ∪ B): max(μ_A(x), μ_B(x)); combina la pertenencia "
+            "a cualquiera de los dos conjuntos.",
+            "Intersección (A ∩ B): min(μ_A(x), μ_B(x)); exige pertenencia "
+            "simultánea a ambos conceptos.",
+            "Complemento (¬A): 1 − μ_A(x); representa el concepto "
+            "lingüístico opuesto.",
+        ),
+        font_size=18,
+        space_after=14,
+    )
+    _add_textbox(
+        slide, Inches(0.78), Inches(6.55), Inches(5.0), Inches(0.35),
+        "Las operaciones conservan la interpretación conjuntista.",
+        font_size=11, color=GRIS, italic=True,
+    )
+    try:
+        figure = fl.plot_set_operations(
+            universe_key="ip", set_a="Mala", set_b="Buena"
+        )
+        image = _fig_to_image_stream(figure)
+        _add_picture_fit(
+            slide, image, Inches(6.0), Inches(1.45),
+            Inches(6.75), Inches(5.15),
+        )
+        _add_textbox(
+            slide, Inches(6.0), Inches(6.62), Inches(6.75), Inches(0.25),
+            "Unión, intersección y complemento sobre la reputación de la IP.",
+            font_size=9, color=GRIS, align=PP_ALIGN.CENTER,
+        )
+    except Exception:
+        figure = _placeholder_figure(
+            "No fue posible generar las operaciones difusas"
+        )
+        image = _fig_to_image_stream(figure)
+        _add_picture_fit(
+            slide, image, Inches(6.0), Inches(1.45),
+            Inches(6.75), Inches(5.15),
+        )
+
+
 def _slide_variables(prs, stats):
-    """Diapositiva 7: variables de entrada y salida."""
+    """Diapositiva 8: variables de entrada y salida."""
     slide = _content_slide(prs, "Variables del sistema difuso")
     body = _body_frame(
         slide, Inches(0.75), Inches(1.45), Inches(11.8), Inches(0.72)
@@ -1269,7 +1320,7 @@ def _slide_variables(prs, stats):
 
 
 def _slide_rules(prs, stats):
-    """Diapositiva 8: base de reglas IF-THEN."""
+    """Diapositiva 9: base de reglas IF-THEN."""
     slide = _content_slide(prs, "Base de reglas difusas IF-THEN")
     body = _body_frame(
         slide, Inches(0.75), Inches(1.47), Inches(11.7), Inches(0.62)
@@ -1347,8 +1398,57 @@ def _slide_rules(prs, stats):
     )
 
 
+def _slide_fuzzy_relation(prs, stats):
+    """Diapositiva 10 (D8.5): matriz de relación difusa R(x,y)."""
+    slide = _content_slide(
+        prs, "Relación Difusa: R(x,y) = min(μ_A(x), μ_B(y))"
+    )
+    body = _body_frame(
+        slide, Inches(7.35), Inches(1.55), Inches(5.3), Inches(4.85)
+    )
+    _add_bullets(
+        body,
+        (
+            "La regla R9 (IP Mala y Severidad Crítica) genera una matriz "
+            "R donde cada celda mide la fuerza conjunta de los dos "
+            "antecedentes.",
+            "Regla de Inferencia Composicional de Zadeh: B = A ∘ R; la "
+            "salida se obtiene por composición max-min entre la entrada "
+            "y la relación.",
+        ),
+        font_size=18,
+        space_after=14,
+    )
+    _add_textbox(
+        slide, Inches(7.38), Inches(6.45), Inches(5.2), Inches(0.4),
+        "La matriz es la base de la composición max-min de Zadeh.",
+        font_size=11, color=GRIS, italic=True,
+    )
+    try:
+        figure = fl.plot_fuzzy_relation_heatmap(rule_index=8)
+        image = _fig_to_image_stream(figure)
+        _add_picture_fit(
+            slide, image, Inches(0.7), Inches(1.45),
+            Inches(6.45), Inches(5.15),
+        )
+        _add_textbox(
+            slide, Inches(0.7), Inches(6.62), Inches(6.45), Inches(0.25),
+            "Matriz R de la regla R9: IP Mala + Severidad Crítica.",
+            font_size=9, color=GRIS, align=PP_ALIGN.CENTER,
+        )
+    except Exception:
+        figure = _placeholder_figure(
+            "No fue posible generar la matriz de relación difusa"
+        )
+        image = _fig_to_image_stream(figure)
+        _add_picture_fit(
+            slide, image, Inches(0.7), Inches(1.45),
+            Inches(6.45), Inches(5.15),
+        )
+
+
 def _slide_architecture(prs, stats):
-    """Diapositiva 9: flujo de fuzzificación a prioridad."""
+    """Diapositiva 11: flujo de fuzzificación a prioridad."""
     slide = _content_slide(
         prs, "Arquitectura del sistema difuso", layout_index=5
     )
@@ -1476,7 +1576,7 @@ def _slide_architecture(prs, stats):
 
 
 def _slide_surface(prs, stats):
-    """Diapositiva 10: superficie 3D de decisión."""
+    """Diapositiva 12: superficie 3D de decisión."""
     slide = _content_slide(prs, "Resultados: superficie de decisión 3D")
     figure, surface = _build_decision_surface()
     valid = surface[np.isfinite(surface)]
@@ -1522,7 +1622,7 @@ def _slide_surface(prs, stats):
 
 
 def _slide_comparison(prs, df, stats):
-    """Diapositiva 11: comparación Max-Min vs Max-Product."""
+    """Diapositiva 13: comparación Max-Min vs Max-Product."""
     slide = _content_slide(
         prs, "Resultados: Max-Min vs. Max-Product"
     )
@@ -1625,8 +1725,95 @@ def _slide_comparison(prs, df, stats):
     )
 
 
+def _slide_sugeno_comparison(prs, df, stats):
+    """Diapositiva 14 (D11.5): comparación Mamdani vs Sugeno (TSK)."""
+    slide = _content_slide(prs, "Comparación: Mamdani vs Sugeno (TSK)")
+    records = []
+    mamdani_values = []
+    sugeno_values = []
+    try:
+        simulator = fl.build_fuzzy_system()
+        for _, alert in df.iterrows():
+            try:
+                ip_value = float(alert["Reputacion_IP"])
+                severity_value = float(alert["Severidad_Evento"])
+                mamdani_value = fl.evaluate_alert(
+                    simulator, ip_value, severity_value
+                )
+                sugeno_value, _ = fl.evaluate_alert_sugeno(
+                    ip_value, severity_value
+                )
+            except Exception:
+                continue
+            records.append({
+                "id": str(alert["ID_Alerta"]),
+                "ip": ip_value,
+                "severity": severity_value,
+                "mamdani": mamdani_value,
+                "sugeno": sugeno_value,
+            })
+            mamdani_values.append(mamdani_value)
+            sugeno_values.append(sugeno_value)
+    except Exception:
+        records = []
+        mamdani_values = []
+        sugeno_values = []
+
+    rows = [("ID", "IP", "Severidad", "Mamdani", "Sugeno")]
+    for record in records[:5]:
+        rows.append((
+            record["id"],
+            f"{record['ip']:.2f}",
+            f"{record['severity']:.2f}",
+            f"{record['mamdani']:.2f}",
+            f"{record['sugeno']:.2f}",
+        ))
+    if len(rows) == 1:
+        rows.append(("Sin datos", "-", "-", "-", "-"))
+    _add_table(
+        slide, rows, Inches(0.72), Inches(1.72),
+        Inches(6.45), Inches(3.0), font_size=12,
+        column_widths=(1.85, 0.85, 1.0, 1.2, 1.1),
+    )
+    _add_textbox(
+        slide, Inches(0.75), Inches(4.82), Inches(6.4), Inches(0.25),
+        "Tabla 4. Comparación de motores en cinco alertas.",
+        font_size=9, color=GRIS, italic=True,
+    )
+    _add_textbox(
+        slide, Inches(0.75), Inches(5.2), Inches(6.4), Inches(1.4),
+        "El modelo Sugeno puede superar 100 en casos extremos por sus "
+        "consecuentes lineales; es una prioridad relativa, no un "
+        "porcentaje.",
+        font_size=13, color=NEGRO,
+    )
+    try:
+        if not mamdani_values or not sugeno_values:
+            raise ValueError("Sin datos para comparar")
+        figure = fl.plot_mamdani_vs_sugeno(mamdani_values, sugeno_values)
+        image = _fig_to_image_stream(figure)
+        _add_picture_fit(
+            slide, image, Inches(7.35), Inches(1.5),
+            Inches(5.45), Inches(4.95),
+        )
+        _add_textbox(
+            slide, Inches(7.35), Inches(6.58), Inches(5.45), Inches(0.25),
+            "Promedios del dataset para ambos motores de inferencia.",
+            font_size=9, color=GRIS, align=PP_ALIGN.CENTER,
+        )
+    except Exception:
+        figure = _placeholder_figure(
+            "No fue posible comparar Mamdani y Sugeno"
+        )
+        image = _fig_to_image_stream(figure)
+        _add_picture_fit(
+            slide, image, Inches(7.35), Inches(1.5),
+            Inches(5.45), Inches(4.95),
+        )
+
+
 def _slide_clustering(prs, stats):
-    """Diapositiva 12: agrupamiento Fuzzy C-Means y FPC."""
+    """Diapositiva 15: agrupamiento Fuzzy C-Means y FPC."""
     slide = _content_slide(
         prs, "Resultados: agrupamiento Fuzzy C-Means"
     )
@@ -1722,8 +1909,97 @@ def _slide_clustering(prs, stats):
     )
 
 
+def _slide_attack_profiles(prs, stats):
+    """Diapositiva 16 (D12.5): perfiles de riesgo por tipo de ataque."""
+    slide = _content_slide(prs, "Perfiles de Riesgo por Tipo de Ataque")
+    cluster = stats.get("cluster") or {}
+    clustered = cluster.get("data")
+    dominant = {}
+    try:
+        if (
+            clustered is None
+            or clustered.empty
+            or "Cluster_Asignado" not in clustered.columns
+            or "Tipo_Ataque" not in clustered.columns
+        ):
+            raise ValueError("Sin datos de clúster")
+        contingency = pd.crosstab(
+            clustered["Cluster_Asignado"], clustered["Tipo_Ataque"]
+        )
+        for cluster_id in contingency.index:
+            row = contingency.loc[cluster_id]
+            if float(row.sum()) > 0:
+                key = (
+                    int(cluster_id)
+                    if str(cluster_id).strip().isdigit()
+                    else cluster_id
+                )
+                dominant[key] = str(row.idxmax())
+        display = contingency.copy()
+        totals = display.sum(axis=0).sort_values(ascending=False)
+        top = list(totals.index[:5])
+        remaining = [column for column in display.columns
+                     if column not in top]
+        if remaining:
+            display["Otros"] = display[remaining].sum(axis=1)
+            display = display[top + ["Otros"]]
+        else:
+            display = display[top]
+        headers = ["Clúster"] + [str(column) for column in display.columns]
+        rows = [tuple(headers)]
+        for cluster_id, row in display.iterrows():
+            rows.append(
+                (str(cluster_id),)
+                + tuple(str(int(value)) for value in row.values)
+            )
+        _add_table(
+            slide, rows, Inches(0.7), Inches(1.75),
+            Inches(7.7), Inches(2.6), font_size=10,
+        )
+        _add_textbox(
+            slide, Inches(0.73), Inches(4.42), Inches(7.6), Inches(0.25),
+            "Tabla 5. Contingencia clúster × tipo de ataque (top 5).",
+            font_size=9, color=GRIS, italic=True,
+        )
+    except Exception:
+        rows = (
+            ("Clúster", "Tipo de ataque"),
+            ("Sin datos", "No fue posible calcular la contingencia"),
+        )
+        _add_table(
+            slide, rows, Inches(0.7), Inches(1.75),
+            Inches(7.7), Inches(1.4), font_size=12,
+            column_widths=(1.0, 3.0),
+        )
+    cluster_0 = dominant.get(0, "sin un tipo dominante identificado")
+    cluster_1 = dominant.get(1, "sin un tipo dominante identificado")
+    body = _body_frame(
+        slide, Inches(8.65), Inches(1.7), Inches(4.0), Inches(4.8)
+    )
+    _add_bullets(
+        body,
+        (
+            f"El Clúster 0 concentra {cluster_0}.",
+            f"El Clúster 1 concentra {cluster_1}.",
+        ),
+        font_size=18,
+        space_after=16,
+    )
+    _add_textbox(
+        slide, Inches(0.75), Inches(5.0), Inches(7.6), Inches(1.4),
+        "El cruce permite diseñar estrategias de defensa diferenciadas "
+        "según el tipo de amenaza que caracteriza cada perfil.",
+        font_size=14, color=NEGRO,
+    )
+    _add_textbox(
+        slide, Inches(8.68), Inches(6.35), Inches(3.95), Inches(0.5),
+        "Perfiles calculados con Fuzzy C-Means (c = 3).",
+        font_size=11, color=GRIS, italic=True,
+    )
+
+
 def _slide_dynamic_analysis(prs, stats):
-    """Diapositiva 13: lectura dinámica de los indicadores."""
+    """Diapositiva 17: lectura dinámica de los indicadores."""
     slide = _content_slide(prs, "Análisis dinámico de los resultados")
     if stats["critical_severity"]:
         severity_reading = (
@@ -1800,7 +2076,7 @@ def _slide_dynamic_analysis(prs, stats):
 
 
 def _slide_recommendations(prs, stats):
-    """Diapositiva 14: recomendaciones derivadas de los datos."""
+    """Diapositiva 18: recomendaciones derivadas de los datos."""
     slide = _content_slide(prs, "Recomendaciones operativas")
     cluster = stats.get("cluster") or {}
     highlight = cluster.get("highlight")
@@ -1908,7 +2184,7 @@ def _slide_recommendations(prs, stats):
 
 
 def _slide_conclusions(prs, stats):
-    """Diapositiva 15: conclusiones del proyecto."""
+    """Diapositiva 19: conclusiones del proyecto."""
     slide = _content_slide(prs, "Conclusiones")
     cluster = stats.get("cluster") or {}
     fpc_value = cluster.get("fpc")
@@ -1966,7 +2242,7 @@ def _slide_conclusions(prs, stats):
 
 
 def _slide_future_work(prs, stats):
-    """Diapositiva 16: limitaciones y líneas de trabajo futuro."""
+    """Diapositiva 20: limitaciones y líneas de trabajo futuro."""
     slide = _content_slide(prs, "Limitaciones y trabajo futuro")
     body = _body_frame(
         slide, Inches(0.75), Inches(1.6), Inches(5.45), Inches(4.85)
@@ -2040,7 +2316,7 @@ def _slide_future_work(prs, stats):
 
 
 def _slide_references(prs, stats):
-    """Diapositiva 17: referencias clave en formato abreviado."""
+    """Diapositiva 21: referencias clave en formato abreviado."""
     slide = _content_slide(prs, "Referencias clave")
     references = (
         "Zadeh, L. A. (1965). Fuzzy sets. Information and Control, 8(3), "
@@ -2084,7 +2360,7 @@ def _slide_references(prs, stats):
 
 
 def _slide_closing(prs, stats):
-    """Diapositiva 18: cierre y datos de contacto."""
+    """Diapositiva 22: cierre y datos de contacto."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     _set_background(slide, AZUL)
     _add_rectangle(slide, 0, 0, SLIDE_WIDTH, Inches(0.12), DORADO)
@@ -2202,7 +2478,7 @@ def _minimal_error_presentation(error):
     body_paragraph = body_frame.paragraphs[0]
     body_run = body_paragraph.add_run()
     body_run.text = (
-        "No fue posible construir las 18 diapositivas. Detalle técnico:\n\n"
+        "No fue posible construir las 22 diapositivas. Detalle técnico:\n\n"
         + message
     )
     body_run.font.name = FONT_NAME
@@ -2216,7 +2492,7 @@ def _minimal_error_presentation(error):
 
 
 def generate_presentation(df):
-    """Genera y devuelve los bytes de la presentación FuzzyRisk de 18 slides.
+    """Genera y devuelve los bytes de la presentación FuzzyRisk de 22 slides.
 
     Parameters
     ----------
@@ -2257,18 +2533,22 @@ def generate_presentation(df):
         _slide_justification(prs, stats)         # 4
         _slide_objectives(prs, stats)            # 5
         _slide_fuzzy_sets(prs, stats)            # 6
-        _slide_variables(prs, stats)             # 7
-        _slide_rules(prs, stats)                 # 8
-        _slide_architecture(prs, stats)          # 9
-        _slide_surface(prs, stats)               # 10
-        _slide_comparison(prs, work, stats)      # 11
-        _slide_clustering(prs, stats)            # 12
-        _slide_dynamic_analysis(prs, stats)      # 13
-        _slide_recommendations(prs, stats)       # 14
-        _slide_conclusions(prs, stats)           # 15
-        _slide_future_work(prs, stats)           # 16
-        _slide_references(prs, stats)            # 17
-        _slide_closing(prs, stats)               # 18
+        _slide_set_operations(prs, stats)        # 7
+        _slide_variables(prs, stats)             # 8
+        _slide_rules(prs, stats)                 # 9
+        _slide_fuzzy_relation(prs, stats)        # 10
+        _slide_architecture(prs, stats)          # 11
+        _slide_surface(prs, stats)               # 12
+        _slide_comparison(prs, work, stats)      # 13
+        _slide_sugeno_comparison(prs, work, stats)  # 14
+        _slide_clustering(prs, stats)            # 15
+        _slide_attack_profiles(prs, stats)       # 16
+        _slide_dynamic_analysis(prs, stats)      # 17
+        _slide_recommendations(prs, stats)       # 18
+        _slide_conclusions(prs, stats)           # 19
+        _slide_future_work(prs, stats)           # 20
+        _slide_references(prs, stats)            # 21
+        _slide_closing(prs, stats)               # 22
 
         stream = io.BytesIO()
         prs.save(stream)

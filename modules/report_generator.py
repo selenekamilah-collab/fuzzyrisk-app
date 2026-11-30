@@ -1146,6 +1146,37 @@ def _section_theory(styles):
         "decisión de diseño, no una limitación accidental.",
         styles["body"],
     ))
+    story.append(Paragraph(
+        "2.2.1 Operaciones entre Conjuntos Difusos", styles["heading3"],
+    ))
+    story.append(Paragraph(
+        "Zadeh (1965) definió las operaciones básicas entre conjuntos "
+        "difusos: la Unión (A unión B) se calcula con el operador max, la "
+        "Intersección (A intersección B) con el operador min, y el "
+        "Complemento (no A) como 1 - mu_A(x). Estas operaciones permiten "
+        "combinar conceptos lingüísticos de forma intuitiva.",
+        styles["body"],
+    ))
+    try:
+        operations_image = _fig_to_reportlab_image(
+            fl.plot_set_operations(
+                universe_key="ip", set_a="Mala", set_b="Buena"
+            ),
+            width=14.2 * units.cm,
+        )
+        story.append(KeepTogether([
+            operations_image,
+            Paragraph(
+                "Figura 2.1. Unión, intersección y complemento de los "
+                "conjuntos Mala y Buena sobre la reputación de la IP.",
+                styles["caption"],
+            ),
+        ]))
+    except Exception:
+        story.append(Paragraph(
+            "No fue posible generar la figura 2.1 de operaciones entre "
+            "conjuntos difusos para este corpus.", styles["body"],
+        ))
     story.append(Paragraph("2.3 Relaciones difusas", styles["heading2"]))
     story.append(Paragraph(
         "Una relación difusa R sobre X por Y es un conjunto difuso cuyo "
@@ -1444,6 +1475,36 @@ def _section_system(ctx, styles):
         "con su interpretación operativa.",
         styles["body"],
     ))
+    story.append(CondPageBreak(8.0 * units.cm))
+    story.append(Paragraph(
+        "3.3.1 Matriz de Relación Difusa R: X x Y -> [0, 1]",
+        styles["heading3"],
+    ))
+    story.append(Paragraph(
+        "La relación difusa R entre dos universos X e Y se define como "
+        "R(x,y) = min(mu_A(x), mu_B(y)), donde A y B son los conjuntos "
+        "antecedentes de una regla. Esta matriz es la base de la Regla de "
+        "Inferencia Composicional de Zadeh, donde la salida B se obtiene "
+        "como B = A o R aplicando composición max-min.",
+        styles["body"],
+    ))
+    try:
+        relation_image = _fig_to_reportlab_image(
+            fl.plot_fuzzy_relation_heatmap(rule_index=8),
+            width=13.4 * units.cm,
+        )
+        story.append(KeepTogether([
+            relation_image,
+            Paragraph(
+                "Figura 3.2. Matriz de relación difusa R para la regla R9: "
+                "IP Mala y severidad Crítica.", styles["caption"],
+            ),
+        ]))
+    except Exception:
+        story.append(Paragraph(
+            "No fue posible generar la figura 3.2 de la relación difusa "
+            "para este corpus.", styles["body"],
+        ))
     story.append(Paragraph("3.4 Arquitectura del Sistema", styles["heading2"]))
     story.append(Paragraph(
         "La arquitectura sigue un patrón por capas. La capa de datos "
@@ -1739,6 +1800,68 @@ def _section_results(ctx, styles):
         "esos elementos para evitar una conclusión basada en una sola "
         "cifra.", styles["body"],
     ))
+    story.append(CondPageBreak(7.0 * units.cm))
+    story.append(Paragraph(
+        "4.3.1 Comparación con Modelo Sugeno (TSK)", styles["heading3"],
+    ))
+    story.append(Paragraph(
+        "El modelo Sugeno (Takagi-Sugeno-Kang) reemplaza los consecuentes "
+        "difusos por funciones lineales de las entradas, resultando en un "
+        "sistema más eficiente computacionalmente. Para una muestra "
+        "aleatoria de 5 alertas del dataset, se comparan los resultados "
+        "de ambos motores.", styles["body"],
+    ))
+    try:
+        sugeno_rows = []
+        simulator = fl.build_fuzzy_system()
+        sample = df.head(5)
+        for _, alert in sample.iterrows():
+            ip_value = float(alert["Reputacion_IP"])
+            severity_value = float(alert["Severidad_Evento"])
+            mamdani_value = fl.evaluate_alert(
+                simulator, ip_value, severity_value
+            )
+            sugeno_value, _ = fl.evaluate_alert_sugeno(
+                ip_value, severity_value
+            )
+            sugeno_rows.append([
+                alert["ID_Alerta"],
+                f"{ip_value:.2f}",
+                f"{severity_value:.2f}",
+                f"{mamdani_value:.2f}",
+                f"{sugeno_value:.2f}",
+            ])
+        if sugeno_rows:
+            story.append(Paragraph(
+                "Tabla 4.3.1. Comparación de prioridades Mamdani y Sugeno "
+                "en cinco alertas.", styles["caption"],
+            ))
+            story.append(_grid_table(
+                ["ID_Alerta", "IP", "Severidad", "Mamdani", "Sugeno"],
+                sugeno_rows, styles,
+                col_widths=[
+                    4.2 * units.cm, 2.4 * units.cm, 2.7 * units.cm,
+                    3.15 * units.cm, 3.15 * units.cm,
+                ],
+                font_size=8.6, first_col_bold=True, center_data=True,
+            ))
+            story.append(Paragraph(
+                "El modelo Sugeno puede superar el valor 100 en casos "
+                "extremos debido a sus consecuentes lineales; esto es "
+                "matemáticamente correcto y debe interpretarse como una "
+                "prioridad relativa, no como un porcentaje.",
+                styles["note"],
+            ))
+        else:
+            story.append(Paragraph(
+                "No hay alertas disponibles para la comparación Sugeno.",
+                styles["body"],
+            ))
+    except Exception:
+        story.append(Paragraph(
+            "No fue posible comparar los motores Mamdani y Sugeno con el "
+            "corpus actual.", styles["body"],
+        ))
     story.append(PageBreak())
     story.append(Paragraph(
         "4.4 Resultados del Agrupamiento Difuso", styles["heading2"],
@@ -1843,6 +1966,67 @@ def _section_results(ctx, styles):
             "y comparar la evolución entre periodos.",
             styles["body"],
         ))
+    story.append(PageBreak())
+    story.append(Paragraph(
+        "4.4.1 Análisis de Perfiles por Tipo de Ataque", styles["heading3"],
+    ))
+    story.append(Paragraph(
+        "Al cruzar los clústeres difusos con la columna Tipo_Ataque, es "
+        "posible identificar qué tipos de amenazas concentran cada perfil, "
+        "permitiendo diseñar estrategias de defensa diferenciadas.",
+        styles["body"],
+    ))
+    clustered = ctx.get("clustered")
+    try:
+        if (
+            clustered is not None
+            and not clustered.empty
+            and "Cluster_Asignado" in clustered.columns
+            and "Tipo_Ataque" in clustered.columns
+        ):
+            contingency = pd.crosstab(
+                clustered["Cluster_Asignado"], clustered["Tipo_Ataque"]
+            )
+            contingency.index.name = "Clúster"
+            contingency = contingency.reset_index()
+            contingency_table = _dataframe_table(
+                contingency, styles, max_rows=None, font_size=7.4,
+            )
+            if contingency_table is not None:
+                story.append(Paragraph(
+                    "Tabla 4.4.1. Contingencia entre clúster difuso y tipo "
+                    "de ataque.", styles["caption"],
+                ))
+                story.append(contingency_table)
+                story.append(Spacer(1, 0.2 * units.cm))
+            else:
+                story.append(Paragraph(
+                    "No hay datos suficientes para construir la tabla de "
+                    "contingencia.", styles["body"],
+                ))
+        else:
+            story.append(Paragraph(
+                "No se dispone del dataset etiquetado por clúster para "
+                "cruzar los perfiles con el tipo de ataque.", styles["body"],
+            ))
+    except Exception:
+        story.append(Paragraph(
+            "No fue posible construir la tabla de contingencia entre "
+            "clúster y tipo de ataque.", styles["body"],
+        ))
+    story.append(CondPageBreak(6.5 * units.cm))
+    story.append(Paragraph(
+        "4.4.2 Gustafson-Kessel: Clusters Elipsoidales", styles["heading3"],
+    ))
+    story.append(Paragraph(
+        "Fuzzy C-Means asume clústeres esféricos, lo cual puede ser "
+        "restrictivo cuando las variables tienen varianzas muy distintas. "
+        "Gustafson-Kessel (1979) generaliza FCM usando la distancia de "
+        "Mahalanobis: d^2(x, v_i) = (x - v_i)^T A_i (x - v_i), con la "
+        "restricción det(A_i) = rho_i. Esto permite detectar clusters "
+        "elipsoidales, más realistas en ciberseguridad donde la severidad "
+        "y la reputación no covarían simétricamente.", styles["body"],
+    ))
     story.append(PageBreak())
     story.append(Paragraph(
         "4.5 Análisis de la Información", styles["heading2"],

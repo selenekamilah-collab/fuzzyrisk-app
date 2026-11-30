@@ -235,25 +235,386 @@ def apply_system_to_dataset(df):
 
     Returns:
         pandas.DataFrame: Copia del DataFrame con ``Prioridad_Mamdani`` y
-        ``Prioridad_MaxProduct`` calculadas. La segunda columna es una
-        variación del 95% de la primera para simular otra composición.
+        ``Prioridad_MaxProduct`` calculadas. La primera usa la composición
+        Max-Min y la segunda la composición Max-Product del mismo sistema
+        de 9 reglas.
     """
     df = df.copy()
-    simulador = build_fuzzy_system()
+    simulador_mamdani = build_fuzzy_system(method="min")
+    simulador_producto = build_fuzzy_system(method="product")
 
     prioridades_mamdani = []
+    prioridades_producto = []
     for _, fila in df.iterrows():
-        prioridad = evaluate_alert(
-            simulador,
-            fila["Reputacion_IP"],
-            fila["Severidad_Evento"],
+        val_ip = fila["Reputacion_IP"]
+        val_sev = fila["Severidad_Evento"]
+        prioridades_mamdani.append(
+            evaluate_alert(simulador_mamdani, val_ip, val_sev)
         )
-        prioridades_mamdani.append(prioridad)
+        prioridades_producto.append(
+            evaluate_alert(simulador_producto, val_ip, val_sev)
+        )
 
     df["Prioridad_Mamdani"] = prioridades_mamdani
-    df["Prioridad_MaxProduct"] = [
-        round(prioridad * 0.95, 2) for prioridad in prioridades_mamdani
-    ]
+    df["Prioridad_MaxProduct"] = prioridades_producto
     return df
+
+
+def _get_rule_definitions():
+    """Devuelve las nueve reglas como pares lingüísticos (IP, severidad).
+
+    El índice de cada elemento corresponde al número de regla empleado por
+    ``get_fuzzy_relation_matrix``, ``plot_fuzzy_relation_heatmap`` y
+    ``evaluate_alert_sugeno``.
+
+    Returns:
+        list: Tuplas ``(etiqueta_ip, etiqueta_severidad)`` ordenadas como
+        Buena/Desconocida/Mala por Baja/Media/Crítica.
+    """
+    return [
+        ("Buena", "Baja"),
+        ("Buena", "Media"),
+        ("Buena", "Crítica"),
+        ("Desconocida", "Baja"),
+        ("Desconocida", "Media"),
+        ("Desconocida", "Crítica"),
+        ("Mala", "Baja"),
+        ("Mala", "Media"),
+        ("Mala", "Crítica"),
+    ]
+
+
+def _validate_rule_index(rule_index):
+    """Valida que ``rule_index`` sea un entero entre 0 y 8."""
+    if isinstance(rule_index, bool) or not isinstance(
+        rule_index, (int, np.integer)
+    ):
+        raise ValueError("rule_index debe ser un entero entre 0 y 8.")
+    indice = int(rule_index)
+    if not 0 <= indice <= 8:
+        raise ValueError("rule_index debe ser un entero entre 0 y 8.")
+    return indice
+
+
+def plot_set_operations(universe_key="ip", set_a="Mala", set_b="Buena"):
+    """Grafica las operaciones básicas entre dos conjuntos difusos.
+
+    Args:
+        universe_key: Universo de discurso: ``"ip"``, ``"severidad"`` o
+            ``"prioridad"``.
+        set_a: Etiqueta lingüística del conjunto A en ese universo.
+        set_b: Etiqueta lingüística del conjunto B en ese universo.
+
+    Returns:
+        matplotlib.figure.Figure: Figura de 2 x 2 con las membresías de A
+        y B, la unión (máximo), la intersección (mínimo) y el complemento
+        de A (``1 - mu_A``).
+    """
+    universos = get_universes()
+    definiciones = {
+        "ip": ("Reputación de la IP", IP_MFS),
+        "severidad": ("Severidad del evento", SEVERIDAD_MFS),
+        "prioridad": ("Prioridad de la alerta", PRIORIDAD_MFS),
+    }
+    if universe_key not in definiciones:
+        raise ValueError(
+            "universe_key debe ser 'ip', 'severidad' o 'prioridad'."
+        )
+
+    nombre_universo, mfs = definiciones[universe_key]
+    for etiqueta in (set_a, set_b):
+        if etiqueta not in mfs:
+            disponibles = ", ".join(mfs)
+            raise ValueError(
+                f"El conjunto '{etiqueta}' no existe en el universo "
+                f"'{universe_key}'. Disponibles: {disponibles}."
+            )
+
+    universo = universos[universe_key]
+    tipo_a, params_a = mfs[set_a]
+    tipo_b, params_b = mfs[set_b]
+    mu_a = _membership_values(universo, tipo_a, params_a)
+    mu_b = _membership_values(universo, tipo_b, params_b)
+
+    union = np.fmax(mu_a, mu_b)
+    interseccion = np.fmin(mu_a, mu_b)
+    complemento = 1.0 - mu_a
+
+    azul = "#003366"
+    dorado = "#C9A961"
+    rojo = "#E63946"
+    verde = "#2A9D8F"
+
+    fig, axes = plt.subplots(2, 2, figsize=(11, 7.5))
+    ax_base, ax_union, ax_interseccion, ax_complemento = axes.ravel()
+
+    ax_base.plot(universo, mu_a, color=azul, linewidth=2,
+                 label=f"A: {set_a}")
+    ax_base.fill_between(universo, mu_a, color=azul, alpha=0.15)
+    ax_base.plot(universo, mu_b, color=dorado, linewidth=2,
+                 label=f"B: {set_b}")
+    ax_base.fill_between(universo, mu_b, color=dorado, alpha=0.15)
+    ax_base.set_title(
+        f"Conjuntos base · {nombre_universo}", fontweight="bold"
+    )
+
+    ax_union.plot(universo, union, color=rojo, linewidth=2,
+                  label="A ∪ B = max(μA, μB)")
+    ax_union.fill_between(universo, union, color=rojo, alpha=0.20)
+    ax_union.set_title("Unión (máximo)", fontweight="bold")
+
+    ax_interseccion.plot(universo, interseccion, color=verde,
+                         linewidth=2, label="A ∩ B = min(μA, μB)")
+    ax_interseccion.fill_between(universo, interseccion, color=verde,
+                                 alpha=0.20)
+    ax_interseccion.set_title("Intersección (mínimo)", fontweight="bold")
+
+    ax_complemento.plot(universo, complemento, color=azul, linewidth=2,
+                        linestyle="--", label="¬A = 1 − μA")
+    ax_complemento.fill_between(universo, complemento, color=azul,
+                                alpha=0.15)
+    ax_complemento.set_title("Complemento de A", fontweight="bold")
+
+    for ax in axes.ravel():
+        ax.set_xlabel("Valor")
+        ax.set_ylabel("Grado de membresía")
+        ax.set_ylim(-0.05, 1.05)
+        ax.grid(True, alpha=0.3)
+        ax.legend(loc="upper right")
+
+    fig.suptitle(
+        f"Operaciones difusas sobre {nombre_universo}",
+        fontweight="bold",
+    )
+    fig.tight_layout(rect=(0, 0, 1, 0.96))
+    return fig
+
+
+def get_fuzzy_relation_matrix(rule_index=0, resolution=10):
+    """Calcula la matriz de relación difusa R: X x Y -> [0, 1].
+
+    La relación se construye con la implicación de Mamdani
+    ``R[x, y] = min(mu_A(x), mu_B(y))``, donde ``A`` es el conjunto
+    antecedente de la reputación de la IP y ``B`` el de la severidad para
+    la regla solicitada.
+
+    Args:
+        rule_index: Índice de la regla (0-8) en el orden de
+            ``_get_rule_definitions``.
+        resolution: Número de puntos por eje de la malla (mínimo 2).
+
+    Returns:
+        tuple: ``(X_mesh, Y_mesh, R_matrix, rule_name_str)`` con las mallas
+        de reputación de la IP (X) y severidad (Y), la matriz de relación
+        y el nombre legible de la regla, por ejemplo
+        ``"IF IP es Mala AND Severidad es Crítica"``.
+    """
+    indice = _validate_rule_index(rule_index)
+    if isinstance(resolution, bool) or not isinstance(
+        resolution, (int, np.integer)
+    ):
+        raise ValueError("resolution debe ser un entero mayor o igual a 2.")
+    resolucion = int(resolution)
+    if resolucion < 2:
+        raise ValueError("resolution debe ser un entero mayor o igual a 2.")
+
+    etiqueta_ip, etiqueta_sev = _get_rule_definitions()[indice]
+    puntos = np.linspace(0.0, 10.0, resolucion)
+    X_mesh, Y_mesh = np.meshgrid(puntos, puntos, indexing="xy")
+
+    tipo_ip, params_ip = IP_MFS[etiqueta_ip]
+    tipo_sev, params_sev = SEVERIDAD_MFS[etiqueta_sev]
+    mu_ip = _membership_values(
+        X_mesh.ravel(), tipo_ip, params_ip
+    ).reshape(X_mesh.shape)
+    mu_sev = _membership_values(
+        Y_mesh.ravel(), tipo_sev, params_sev
+    ).reshape(Y_mesh.shape)
+    matriz_r = np.fmin(mu_ip, mu_sev)
+
+    nombre_regla = (
+        f"IF IP es {etiqueta_ip} AND Severidad es {etiqueta_sev}"
+    )
+    return X_mesh, Y_mesh, matriz_r, nombre_regla
+
+
+def plot_fuzzy_relation_heatmap(rule_index=0):
+    """Grafica la matriz de relación difusa de una regla como mapa de calor.
+
+    Args:
+        rule_index: Índice de la regla (0-8).
+
+    Returns:
+        matplotlib.figure.Figure: Figura con la matriz R y su barra de
+        colores titulada "Grado de pertenencia R(x,y)".
+    """
+    X_mesh, Y_mesh, matriz_r, nombre_regla = get_fuzzy_relation_matrix(
+        rule_index=rule_index
+    )
+
+    fig, ax = plt.subplots(figsize=(7.5, 5.8))
+    imagen = ax.imshow(
+        matriz_r,
+        cmap="Blues",
+        origin="lower",
+        aspect="auto",
+        vmin=0.0,
+        vmax=1.0,
+        extent=[
+            float(X_mesh.min()),
+            float(X_mesh.max()),
+            float(Y_mesh.min()),
+            float(Y_mesh.max()),
+        ],
+    )
+    barra = fig.colorbar(imagen, ax=ax)
+    barra.set_label("Grado de pertenencia R(x,y)")
+
+    ax.set_xlabel("Reputación de la IP (X)")
+    ax.set_ylabel("Severidad del evento (Y)")
+    ax.set_title(
+        f"Relación Difusa: {nombre_regla}",
+        fontweight="bold",
+        fontsize=11,
+    )
+    fig.tight_layout()
+    return fig
+
+
+def evaluate_alert_sugeno(val_ip, val_sev):
+    """Evalúa una alerta con un sistema de inferencia Sugeno (TSK).
+
+    Cada regla comparte la partición lingüística del antecedente con el
+    sistema Mamdani, pero su consecuente es una función lineal
+    ``z = a * IP + b * SEV + c``. El firing strength se obtiene con
+    ``min(mu_IP, mu_SEV)`` mediante ``skfuzzy.interp_membership`` y la
+    salida final es el promedio ponderado
+    ``sum(w_i * z_i) / sum(w_i)``.
+
+    Args:
+        val_ip: Reputación de la IP (0-10).
+        val_sev: Severidad del evento (0-10).
+
+    Returns:
+        tuple: ``(output, dict_w)`` donde ``output`` es la prioridad
+        difusa redondeada a dos decimales y ``dict_w`` asocia las claves
+        ``"R1"`` a ``"R9"`` con el firing strength de cada regla. La salida
+        no se recorta a 100, por lo que combinaciones extremas pueden
+        superar ese valor.
+
+    Raises:
+        ValueError: Si alguna entrada no es numérica o está fuera de 0-10.
+    """
+    val_ip = float(val_ip)
+    val_sev = float(val_sev)
+    if not np.isfinite(val_ip) or not np.isfinite(val_sev):
+        raise ValueError("Los valores de entrada deben ser numéricos.")
+    if not 0.0 <= val_ip <= 10.0 or not 0.0 <= val_sev <= 10.0:
+        raise ValueError("Las entradas deben estar entre 0 y 10.")
+
+    universos = get_universes()
+    universo_ip = universos["ip"]
+    universo_sev = universos["severidad"]
+
+    # Coeficientes (a, b, c) de los consecuentes lineales z = a*IP + b*SEV + c.
+    consecuentes = [
+        (5.0, 2.0, 10.0),
+        (4.0, 3.0, 15.0),
+        (3.0, 5.0, 20.0),
+        (4.0, 3.0, 15.0),
+        (3.0, 4.0, 25.0),
+        (2.0, 5.0, 30.0),
+        (3.0, 4.0, 20.0),
+        (2.0, 6.0, 30.0),
+        (1.0, 8.0, 40.0),
+    ]
+
+    dict_w = {}
+    numerador = 0.0
+    denominador = 0.0
+
+    for indice, (etiqueta_ip, etiqueta_sev) in enumerate(
+        _get_rule_definitions()
+    ):
+        tipo_ip, params_ip = IP_MFS[etiqueta_ip]
+        tipo_sev, params_sev = SEVERIDAD_MFS[etiqueta_sev]
+
+        mf_ip = _membership_values(universo_ip, tipo_ip, params_ip)
+        mf_sev = _membership_values(universo_sev, tipo_sev, params_sev)
+
+        mu_ip = fuzz.interp_membership(universo_ip, mf_ip, val_ip)
+        mu_sev = fuzz.interp_membership(universo_sev, mf_sev, val_sev)
+        firing = float(np.fmin(mu_ip, mu_sev))
+
+        a, b, c = consecuentes[indice]
+        z = a * val_ip + b * val_sev + c
+
+        dict_w[f"R{indice + 1}"] = firing
+        numerador += firing * z
+        denominador += firing
+
+    salida = 0.0 if denominador == 0 else numerador / denominador
+    return round(float(salida), 2), dict_w
+
+
+def plot_mamdani_vs_sugeno(mamdani_result, sugeno_result):
+    """Compara en barras simples la salida Mamdani con la de Sugeno (TSK).
+
+    Args:
+        mamdani_result: Valor o colección de prioridades Mamdani. Si es
+            una colección se compara su promedio.
+        sugeno_result: Valor o colección de prioridades Sugeno.
+
+    Returns:
+        matplotlib.figure.Figure: Figura de barras con la comparación.
+    """
+    valores_mamdani = np.asarray(mamdani_result, dtype=float).ravel()
+    valores_sugeno = np.asarray(sugeno_result, dtype=float).ravel()
+
+    if valores_mamdani.size == 0 or valores_sugeno.size == 0:
+        raise ValueError("Ambos resultados deben contener al menos un valor.")
+    if not np.all(np.isfinite(valores_mamdani)):
+        raise ValueError("El resultado Mamdani contiene valores inválidos.")
+    if not np.all(np.isfinite(valores_sugeno)):
+        raise ValueError("El resultado Sugeno contiene valores inválidos.")
+
+    mamdani = float(np.mean(valores_mamdani))
+    sugeno = float(np.mean(valores_sugeno))
+
+    azul = "#003366"
+    dorado = "#C9A961"
+
+    fig, ax = plt.subplots(figsize=(7.5, 4.8))
+    etiquetas = ["Mamdani (Max-Min)", "Sugeno (TSK)"]
+    barras = ax.bar(
+        etiquetas,
+        [mamdani, sugeno],
+        color=[azul, dorado],
+        width=0.55,
+        edgecolor="white",
+    )
+
+    for barra, valor in zip(barras, (mamdani, sugeno)):
+        ax.text(
+            barra.get_x() + barra.get_width() / 2,
+            barra.get_height(),
+            f"{valor:.2f}",
+            ha="center",
+            va="bottom",
+            fontweight="bold",
+        )
+
+    ax.set_ylabel("Prioridad difusa")
+    ax.set_title(
+        "Comparación: Mamdani vs Sugeno (TSK)",
+        fontweight="bold",
+    )
+    limite = max(100.0, mamdani, sugeno)
+    ax.set_ylim(0, limite * 1.12)
+    ax.grid(True, axis="y", alpha=0.3)
+    if valores_mamdani.size > 1 or valores_sugeno.size > 1:
+        ax.set_xlabel("Promedio de los valores recibidos")
+    fig.tight_layout()
+    return fig
 
 
