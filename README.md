@@ -39,11 +39,11 @@
 
 | Unidad | Tema | Implementación en la App |
 |---|---|---|
-| **U1** | Introducción a Sistemas Difusos | Justificación con el Principio de Incompatibilidad de Zadeh y el problema de la fatiga de alertas. |
-| **U2** | Conjuntos Difusos | Funciones de membresía (triangular/trapezoidal), cálculo de Soporte, Núcleo, Corte α y Punto de Cruce. |
-| **U3** | Lógica y Relaciones Difusas | Matriz 3x3 de reglas IF-THEN, relación difusa y comparación Max-Min vs Max-Product. |
-| **U4** | Modelación Difusa | Motor de Inferencia Mamdani, Fuzzificación, Defuzzificación (Centroide) y Superficie de Decisión 3D. |
-| **U5** | Agrupamiento Difuso | Algoritmo Fuzzy C-Means (FCM) para descubrir perfiles de riesgo y cálculo del Coeficiente FPC. |
+| **U1** | Introducción a Sistemas Difusos | Principio de Incompatibilidad de Zadeh y problema de la fatiga de alertas. |
+| **U2** | Conjuntos Difusos | Funciones de membresía, soporte, núcleo, corte α, punto de cruce, **y operaciones (Unión, Intersección, Complemento)**. |
+| **U3** | Lógica y Relaciones Difusas | Matriz 3x3 de reglas IF-THEN, **matriz de relación difusa R(x,y)**, y **composición real Max-Min vs Max-Product**. |
+| **U4** | Modelación Difusa | Motor de Inferencia **Mamdani** + **Sugeno (TSK)**, Fuzzificación, Defuzzificación y Superficie 3D. |
+| **U5** | Agrupamiento Difuso | Fuzzy C-Means (FCM), **análisis de clústeres por Tipo_Ataque**, y **documentación de Gustafson-Kessel**. |
 
 ---
 
@@ -87,13 +87,19 @@ streamlit run app.py
 
 ✅ Editor visual de la matriz de reglas IF-THEN.
 
+✅ Visualización de **relaciones difusas (R: X×Y → [0,1])** con heatmap.
+
 ✅ Simulador interactivo de inferencia difusa con sliders.
+
+✅ Comparación interactiva **Mamdani vs Sugeno (TSK)** en la pestaña de Inferencia.
 
 ✅ Agrupamiento con Fuzzy C-Means.
 
-✅ Generación de Reporte PDF tipo tesis (26+ páginas).
+✅ Análisis de **perfiles de riesgo cruzando clústeres con Tipo_Ataque**.
 
-✅ Generación de Presentación PowerPoint (18 diapositivas).
+✅ **Reporte PDF tipo tesis (~30 páginas)**.
+
+✅ **Presentación PowerPoint (~22 diapositivas)**.
 
 ✅ Persistencia en la nube con Supabase (PostgreSQL).
 
@@ -103,6 +109,7 @@ Python 3.11+	Lenguaje principal
 Streamlit	Interfaz web interactiva
 scikit-fuzzy	Lógica difusa (Mamdani, FCM)
 scikit-learn	Utilidades de clustering
+**scipy**	Utilidades matemáticas (distancia de Mahalanobis, etc.)
 matplotlib	Gráficas 2D y 3D
 reportlab	Generación de reporte PDF
 python-pptx	Generación de presentación PPTX
@@ -111,9 +118,9 @@ pandas / numpy	Procesamiento de datos
 📄 Documentación Generada
 La aplicación genera dinámicamente, adaptándose a los datos actuales en la base de datos:
 
-Reporte de Tesis (PDF): Portada, Resumen, Índice, Introducción, Marco Teórico, Descripción del Sistema, Resultados, Análisis Dinámico, Recomendaciones, Conclusiones y Referencias.
+Reporte de Tesis (PDF): Portada, Resumen, Índice, Introducción, Marco Teórico (con operaciones U2 y relaciones U3), Descripción del Sistema, Resultados (con comparación Mamdani vs Sugeno), Análisis Dinámico, Recomendaciones, Conclusiones y Referencias.
 
-Presentación (PPTX): 18 diapositivas con gráficas, tablas y análisis dinámico.
+Presentación (PPTX): **~22 diapositivas** con gráficas, tablas y análisis dinámico.
 
 📁 Estructura del Proyecto
 text
@@ -133,16 +140,42 @@ fuzzyrisk-app/
 └── modules/
     ├── __init__.py
     ├── data_manager.py         # Gestión de datos y Supabase
-    ├── fuzzy_logic.py          # Conjuntos y motor de inferencia
+    ├── fuzzy_logic.py          # Conjuntos, Mamdani, Sugeno y relaciones difusas
     ├── fuzzy_clustering.py     # Agrupamiento FCM
     ├── report_generator.py     # Generador de PDF
     └── powerpoint_generator.py # Generador de PPTX
 📧 Contacto
 Autora: Selene Rodríguez
 
-Email: lm26210XXX@tectijuana.edu.mx
+Email: lm26210062@tectijuana.edu.mx
 
 Institución: TecNM — Instituto Tecnológico de Tijuana
+
+---
+
+## 🧪 Validación y Pruebas
+
+El proyecto ha sido validado con:
+
+- ✅ **Pruebas unitarias** de las funciones difusas (Mamdani, Sugeno, relaciones).
+- ✅ **Comparación cruzada** Mamdani vs Sugeno sobre el mismo dataset (diferencias documentadas).
+- ✅ **Verificación de coherencia**: IP buena + severidad baja → prioridad baja; IP mala + severidad crítica → prioridad urgente.
+- ✅ **Tests de humo** con `streamlit.testing.v1.AppTest` (0 excepciones).
+- ✅ **Validación del PDF y PPTX** generados dinámicamente.
+
+## 🚀 Despliegue
+
+- **Repositorio:** [GitHub - fuzzyrisk-app](https://github.com/selenekamilah-collab/fuzzyrisk-app)
+- **App en vivo:** [Streamlit Cloud](https://fuzzyrisk-app-selenekamilah.streamlit.app)
+- **Base de datos:** Supabase (PostgreSQL)
+
+## 🎯 Innovación
+
+- Aplicación real en ciberseguridad (SOC), no un ejercicio teórico.
+- Integración de **3 motores de inferencia** (Mamdani, Max-Product, Sugeno) en una sola app.
+- **Generación automática** de reporte de tesis (~30 páginas) y presentación ejecutiva (~22 diapositivas) adaptadas a los datos actuales.
+- **Persistencia en la nube** con Supabase y despliegue en Streamlit Cloud.
+- Cobertura **100% del temario** de Sistemas Difusos Inteligentes.
 
 ⭐ Proyecto desarrollado para la materia de Sistemas Difusos Inteligentes — Maestría en Inteligencia Artificial, 2026.
 
