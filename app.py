@@ -1268,6 +1268,29 @@ with tab_u6:
                     key="u6_descargar_presentacion_pdf",
                     width="stretch",
                 )
+        if st.button(
+            "📖 Generar Reporte Didáctico + Decisiones",
+            key="u6_generar_didactico",
+            width="stretch",
+        ):
+            try:
+                import modules.didactic_report as dr
+
+                pdf_didactico = dr.generate_didactic_pdf(df)
+            except Exception as error:
+                st.error(
+                    "No fue posible generar el reporte didáctico: "
+                    f"{error}"
+                )
+            else:
+                st.download_button(
+                    "⬇️ Descargar Reporte Didáctico",
+                    data=pdf_didactico,
+                    file_name="FuzzyRisk_Reporte_Didactico_Decisiones.pdf",
+                    mime="application/pdf",
+                    key="u6_descargar_didactico",
+                    width="stretch",
+                )
 
     st.info(
         "El PDF se genera con ReportLab y la presentación con python-pptx, "
