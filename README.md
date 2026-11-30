@@ -58,11 +58,15 @@
 Sigue estos pasos para correr el proyecto en tu computadora:
 
 ### 1. Clonar el repositorio
+
 ```bash
 git clone https://github.com/selenekamilah-collab/fuzzyrisk-app.git
 cd fuzzyrisk-app
-2. Crear entorno virtual e instalar dependencias
-bash
+```
+
+### 2. Crear entorno virtual e instalar dependencias
+
+```bash
 python -m venv venv
 
 # Windows
@@ -71,16 +75,25 @@ venv\Scripts\activate
 source venv/bin/activate
 
 pip install -r requirements.txt
-3. Configurar credenciales de Supabase
+```
+
+### 3. Configurar credenciales de Supabase
+
 Crea el archivo .streamlit/secrets.toml y pega tus credenciales:
 
-toml
+```toml
 SUPABASE_URL = "https://tu-proyecto.supabase.co"
 SUPABASE_KEY = "tu-anon-key-de-supabase"
-4. Ejecutar la aplicación
-bash
+```
+
+### 4. Ejecutar la aplicación
+
+```bash
 streamlit run app.py
-📊 Funcionalidades Principales
+```
+
+## 📊 Funcionalidades Principales
+
 ✅ Carga y generación de datasets sintéticos de alertas.
 
 ✅ Visualización interactiva de funciones de membresía.
@@ -103,27 +116,32 @@ streamlit run app.py
 
 ✅ Persistencia en la nube con Supabase (PostgreSQL).
 
-🛠️ Stack Tecnológico
-Tecnología	Uso
-Python 3.11+	Lenguaje principal
-Streamlit	Interfaz web interactiva
-scikit-fuzzy	Lógica difusa (Mamdani, FCM)
-scikit-learn	Utilidades de clustering
-**scipy**	Utilidades matemáticas (distancia de Mahalanobis, etc.)
-matplotlib	Gráficas 2D y 3D
-reportlab	Generación de reporte PDF
-python-pptx	Generación de presentación PPTX
-Supabase	Base de datos PostgreSQL en la nube
-pandas / numpy	Procesamiento de datos
-📄 Documentación Generada
+## 🛠️ Stack Tecnológico
+
+| Tecnología | Uso |
+|---|---|
+| Python 3.11+ | Lenguaje principal |
+| Streamlit | Interfaz web interactiva |
+| scikit-fuzzy | Lógica difusa (Mamdani, FCM) |
+| scikit-learn | Utilidades de clustering |
+| **scipy** | Utilidades matemáticas (distancia de Mahalanobis, etc.) |
+| matplotlib | Gráficas 2D y 3D |
+| reportlab | Generación de reporte PDF |
+| python-pptx | Generación de presentación PPTX |
+| Supabase | Base de datos PostgreSQL en la nube |
+| pandas / numpy | Procesamiento de datos |
+
+## 📄 Documentación Generada
+
 La aplicación genera dinámicamente, adaptándose a los datos actuales en la base de datos:
 
 Reporte de Tesis (PDF): Portada, Resumen, Índice, Introducción, Marco Teórico (con operaciones U2 y relaciones U3), Descripción del Sistema, Resultados (con comparación Mamdani vs Sugeno), Análisis Dinámico, Recomendaciones, Conclusiones y Referencias.
 
 Presentación (PPTX): **~22 diapositivas** con gráficas, tablas y análisis dinámico.
 
-📁 Estructura del Proyecto
-text
+## 📁 Estructura del Proyecto
+
+```text
 fuzzyrisk-app/
 ├── app.py                      # Aplicación principal de Streamlit
 ├── requirements.txt            # Dependencias del proyecto
@@ -144,7 +162,10 @@ fuzzyrisk-app/
     ├── fuzzy_clustering.py     # Agrupamiento FCM
     ├── report_generator.py     # Generador de PDF
     └── powerpoint_generator.py # Generador de PPTX
-📧 Contacto
+```
+
+## 📧 Contacto
+
 Autora: Selene Rodríguez
 
 Email: lm26210062@tectijuana.edu.mx
