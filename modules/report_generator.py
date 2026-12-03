@@ -504,6 +504,413 @@ def _priority_label(value):
     return "baja"
 
 
+#: Explicación operativa de las nueve reglas IF-THEN del controlador.
+RULE_EXPLANATIONS = (
+    (
+        "Regla 1 (R1)",
+        "SI la reputación de la IP es Buena Y la severidad es Baja ENTONCES "
+        "la prioridad es Baja. Esta regla modela el escenario ideal: tráfico "
+        "desde fuentes confiables con eventos triviales. No requiere "
+        "intervención del SOC.",
+    ),
+    (
+        "Regla 2 (R2)",
+        "SI la reputación de la IP es Buena Y la severidad es Media ENTONCES "
+        "la prioridad es Baja. Aunque el evento tenga cierta gravedad, la "
+        "confiabilidad de la IP sugiere que puede tratarse de un falso "
+        "positivo. Se recomienda monitoreo pasivo.",
+    ),
+    (
+        "Regla 3 (R3)",
+        "SI la reputación de la IP es Buena Y la severidad es Crítica "
+        "ENTONCES la prioridad es Media. Un evento crítico desde una IP "
+        "confiable es inusual: puede indicar compromiso de un host legítimo. "
+        "Requiere revisión, pero no urgencia inmediata.",
+    ),
+    (
+        "Regla 4 (R4)",
+        "SI la reputación de la IP es Desconocida Y la severidad es Baja "
+        "ENTONCES la prioridad es Baja. La incertidumbre sobre el origen no "
+        "es suficiente para elevar la prioridad si el evento es trivial.",
+    ),
+    (
+        "Regla 5 (R5)",
+        "SI la reputación de la IP es Desconocida Y la severidad es Media "
+        "ENTONCES la prioridad es Media. La combinación de incertidumbre y "
+        "gravedad moderada justifica atención, pero no respuesta inmediata.",
+    ),
+    (
+        "Regla 6 (R6)",
+        "SI la reputación de la IP es Desconocida Y la severidad es Crítica "
+        "ENTONCES la prioridad es Urgente. Un evento crítico desde una "
+        "fuente desconocida debe tratarse como amenaza potencial hasta que "
+        "se verifique lo contrario.",
+    ),
+    (
+        "Regla 7 (R7)",
+        "SI la reputación de la IP es Mala Y la severidad es Baja ENTONCES "
+        "la prioridad es Media. Aunque el evento sea trivial, la mala "
+        "reputación eleva la sospecha: podría ser un ataque dirigido en "
+        "fase de reconocimiento.",
+    ),
+    (
+        "Regla 8 (R8)",
+        "SI la reputación de la IP es Mala Y la severidad es Media ENTONCES "
+        "la prioridad es Urgente. La combinación de origen hostil y gravedad "
+        "moderada es señal fuerte de ataque activo.",
+    ),
+    (
+        "Regla 9 (R9)",
+        "SI la reputación de la IP es Mala Y la severidad es Crítica "
+        "ENTONCES la prioridad es Urgente. Es el caso más crítico: la IP "
+        "está en listas negras y el evento es de alta severidad. Requiere "
+        "bloqueo inmediato y análisis forense.",
+    ),
+)
+
+
+def _r9_activation_profile(df):
+    """Perfil de activación de la Regla 9 calculado sobre el corpus.
+
+    La zona de activación máxima se define con reputación de IP menor que
+    4 y severidad mayor que 6. Cuando el DataFrame no contiene valores
+    válidos se devuelven campos vacíos para que el texto use un mensaje
+    neutro en lugar de interrumpir la generación del documento.
+    """
+    profile = {
+        "count": 0,
+        "ip": None,
+        "severity": None,
+        "zone_count": 0,
+        "pct": None,
+        "level": "sin datos suficientes para estimar el nivel de amenaza",
+    }
+    if df is None or not isinstance(df, pd.DataFrame) or df.empty:
+        return profile
+    profile["count"] = int(len(df))
+    if (
+        "Reputacion_IP" not in df.columns
+        or "Severidad_Evento" not in df.columns
+    ):
+        return profile
+    pairs = pd.DataFrame({
+        "ip": pd.to_numeric(df["Reputacion_IP"], errors="coerce"),
+        "severity": pd.to_numeric(df["Severidad_Evento"], errors="coerce"),
+    }).dropna()
+    if pairs.empty:
+        return profile
+    profile["ip"] = float(pairs["ip"].mean())
+    profile["severity"] = float(pairs["severity"].mean())
+    zone_mask = (pairs["ip"] < 4.0) & (pairs["severity"] > 6.0)
+    zone_count = int(zone_mask.sum())
+    percentage = 100.0 * zone_count / len(pairs)
+    profile["zone_count"] = zone_count
+    profile["pct"] = percentage
+    if percentage > 30:
+        profile["level"] = "alta amenaza"
+    elif percentage >= 10:
+        profile["level"] = "amenaza moderada"
+    else:
+        profile["level"] = "amenaza baja"
+    return profile
+
+
+def _r9_activation_paragraph(df):
+    """Redacta el párrafo dinámico de activación de la Regla 9.
+
+    Args:
+        df: DataFrame de alertas del corpus actual.
+
+    Returns:
+        str: Texto listo para un ``Paragraph`` de ReportLab. Si el corpus
+        no permite calcular la proporción, devuelve un texto neutro.
+    """
+    profile = _r9_activation_profile(df)
+    if profile["pct"] is None or profile["ip"] is None:
+        return (
+            "Con los datos actuales del corpus no es posible estimar la "
+            "activación de la Regla 9: el conjunto no contiene valores "
+            "válidos de reputación o de severidad. Por ello, el análisis de "
+            "las reglas se limita a su descripción cualitativa y al "
+            "comportamiento teórico del controlador."
+        )
+    return (
+        f"Con los datos actuales del corpus ({profile['count']} alertas), "
+        f"la IP promedio es {profile['ip']:.2f} y la severidad promedio es "
+        f"{profile['severity']:.2f}. Aproximadamente {profile['pct']:.1f}% "
+        "de las alertas caen en la zona de activación máxima de la Regla 9 "
+        "(IP &lt; 4 y Severidad &gt; 6), es decir, "
+        f"{profile['zone_count']} de {profile['count']} alertas, lo que "
+        "indica que el sistema está "
+        f"operando en un contexto de {profile['level']}."
+    )
+
+
+def _rules_activation_paragraph():
+    """Párrafo que formaliza la activación difusa de cada regla."""
+    ip_example = 2.4
+    severity_example = 9.0
+    ip_degree = _membership_degree(*fl.IP_MFS["Mala"], ip_example)
+    severity_degree = _membership_degree(
+        *fl.SEVERIDAD_MFS["Crítica"], severity_example
+    )
+    activation = min(ip_degree, severity_degree)
+    return (
+        "Matemáticamente, cada regla se activa con el operador min: "
+        "<greek>m</greek><sub>R</sub>(x,y) = "
+        "min(<greek>m</greek><sub>antecedente1</sub>(x), "
+        "<greek>m</greek><sub>antecedente2</sub>(y)). Por ejemplo, para R9 "
+        f"con IP = {ip_example:.1f} y severidad = {severity_example:.1f}, la "
+        "activación es min(<greek>m</greek><sub>Mala</sub>"
+        f"({ip_example:.1f}), <greek>m</greek><sub>Crítica</sub>"
+        f"({severity_example:.1f})) = min({ip_degree:.2f}, "
+        f"{severity_degree:.2f}) = {activation:.2f}, indicando "
+        f"{activation * 100:.0f}% de activación de la regla (Zadeh, 1975)."
+    )
+
+
+def _triangular_membership(value, params):
+    """Evalúa una función de pertenencia triangular."""
+    left, center, right = (float(param) for param in params)
+    if value <= left or value >= right:
+        return 0.0
+    if value == center:
+        return 1.0
+    if value < center:
+        return (value - left) / (center - left) if center > left else 1.0
+    return (right - value) / (right - center) if right > center else 1.0
+
+
+def _trapezoidal_membership(value, params):
+    """Evalúa una función de pertenencia trapezoidal."""
+    left, start, end, right = (float(param) for param in params)
+    if value <= left or value >= right:
+        return 0.0
+    if start <= value <= end:
+        return 1.0
+    if value < start:
+        return (value - left) / (start - left) if start > left else 1.0
+    return (right - value) / (right - end) if right > end else 1.0
+
+
+def _membership_degree(kind, params, value):
+    """Devuelve el grado de pertenencia de un valor numérico."""
+    if kind == "trimf":
+        return _triangular_membership(value, params)
+    if kind == "trapmf":
+        return _trapezoidal_membership(value, params)
+    return 0.0
+
+
+def _rule_labels():
+    """Orden de las reglas por fila (reputación) y columna (severidad)."""
+    return (
+        ("Buena", ("Baja", "R1"), ("Media", "R2"), ("Crítica", "R3")),
+        ("Desconocida", ("Baja", "R4"), ("Media", "R5"), ("Crítica", "R6")),
+        ("Mala", ("Baja", "R7"), ("Media", "R8"), ("Crítica", "R9")),
+    )
+
+
+def _activation_example(df):
+    """Calcula las activaciones de la alerta de mayor prioridad del corpus.
+
+    Returns:
+        dict: Identificador, entradas, grados de pertenencia, activaciones
+        de las nueve reglas y prioridad. Los campos quedan en ``None``
+        cuando el corpus no permite construir el ejemplo.
+    """
+    profile = {
+        "id": None,
+        "ip": None,
+        "severity": None,
+        "priority": None,
+        "ip_memberships": (),
+        "severity_memberships": (),
+        "activations": (),
+        "top_rule": None,
+        "top_degree": None,
+        "active_count": None,
+        "second_rule": None,
+    }
+    if df is None or not isinstance(df, pd.DataFrame) or df.empty:
+        return profile
+    if (
+        "Reputacion_IP" not in df.columns
+        or "Severidad_Evento" not in df.columns
+    ):
+        return profile
+    work = df.copy()
+    work["_ip"] = pd.to_numeric(work["Reputacion_IP"], errors="coerce")
+    work["_severity"] = pd.to_numeric(
+        work["Severidad_Evento"], errors="coerce"
+    )
+    if "Prioridad_Mamdani" in work.columns:
+        work["_priority"] = pd.to_numeric(
+            work["Prioridad_Mamdani"], errors="coerce"
+        )
+    else:
+        work["_priority"] = float("nan")
+    work = work.dropna(subset=["_ip", "_severity"])
+    if work.empty:
+        return profile
+
+    def _row_activation(ip_value, severity_value):
+        ip_degrees = {
+            label: _membership_degree(kind, params, ip_value)
+            for label, (kind, params) in fl.IP_MFS.items()
+        }
+        severity_degrees = {
+            label: _membership_degree(kind, params, severity_value)
+            for label, (kind, params) in fl.SEVERIDAD_MFS.items()
+        }
+        activations = []
+        for ip_label, *columns in _rule_labels():
+            for severity_label, rule_id in columns:
+                degree = min(
+                    ip_degrees.get(ip_label, 0.0),
+                    severity_degrees.get(severity_label, 0.0),
+                )
+                activations.append((rule_id, ip_label, severity_label, degree))
+        return ip_degrees, severity_degrees, activations
+
+    best = None
+    for ip_value, severity_value, priority, position in zip(
+        work["_ip"], work["_severity"], work["_priority"], work.index
+    ):
+        ip_degrees, severity_degrees, activations = _row_activation(
+            float(ip_value), float(severity_value)
+        )
+        ordered = sorted(activations, key=lambda item: item[3], reverse=True)
+        active_count = sum(1 for item in ordered if item[3] > 0)
+        top_degree = ordered[0][3]
+        score = (
+            active_count,
+            -abs(top_degree - 0.5),
+            -1.0 if pd.isna(priority) else float(priority),
+        )
+        if best is None or score > best[0]:
+            best = (
+                score,
+                position,
+                ip_degrees,
+                severity_degrees,
+                activations,
+                ordered,
+                active_count,
+                None if pd.isna(priority) else float(priority),
+            )
+    (
+        _score, position, ip_degrees, severity_degrees, activations,
+        ordered, active_count, priority_value,
+    ) = best
+    top_rule, top_ip, top_severity, top_degree = ordered[0]
+    profile.update({
+        "id": work.loc[position].get("ID_Alerta", "sin identificador"),
+        "ip": float(work.loc[position, "_ip"]),
+        "severity": float(work.loc[position, "_severity"]),
+        "priority": priority_value,
+        "ip_memberships": tuple(
+            (label, ip_degrees.get(label, 0.0))
+            for label in ("Mala", "Desconocida", "Buena")
+        ),
+        "severity_memberships": tuple(
+            (label, severity_degrees.get(label, 0.0))
+            for label in ("Baja", "Media", "Crítica")
+        ),
+        "activations": tuple(activations),
+        "top_rule": (top_rule, top_ip, top_severity, top_degree),
+        "top_degree": top_degree,
+        "active_count": active_count,
+        "second_rule": (
+            ordered[1] if len(ordered) > 1 and ordered[1][3] > 0 else None
+        ),
+    })
+    return profile
+
+
+def _activation_example_paragraphs(df):
+    """Redacta el ejemplo de activación paso a paso para el capítulo 3."""
+    profile = _activation_example(df)
+    if profile["ip"] is None or profile["top_degree"] is None:
+        return [
+            "No es posible construir un ejemplo de activación con el corpus "
+            "actual, porque no contiene valores numéricos suficientes de "
+            "reputación y severidad. El mecanismo descrito se mantiene "
+            "válido y puede verificarse cuando el corpus esté completo."
+        ]
+    ip_text = ", ".join(
+        f"{label} = {degree:.2f}"
+        for label, degree in profile["ip_memberships"]
+    )
+    severity_text = ", ".join(
+        f"{label} = {degree:.2f}"
+        for label, degree in profile["severity_memberships"]
+    )
+    activation_text = ", ".join(
+        f"{rule_id} = {degree:.2f}"
+        for rule_id, _, _, degree in profile["activations"]
+    )
+    rule_id, ip_label, severity_label, degree = profile["top_rule"]
+    partial = any(
+        0.0 < value < 1.0
+        for _, value in (
+            profile["ip_memberships"] + profile["severity_memberships"]
+        )
+    )
+    if partial:
+        reading = (
+            "observe que la alerta no pertenece por completo a una sola "
+            "etiqueta, sino que reparte su grado entre dos conjuntos vecinos."
+        )
+    else:
+        reading = (
+            "en este caso la alerta se ubica en el núcleo de una etiqueta por "
+            "variable, aunque el mecanismo admite valores intermedios."
+        )
+    alert_id = _clean_text(str(profile["id"]))
+    paragraphs = [
+        "Para ilustrar el mecanismo se tomó la alerta del corpus con más "
+        "reglas activadas de forma simultánea: "
+        f"{alert_id}, con reputación {profile['ip']:.2f} y severidad "
+        f"{profile['severity']:.2f}. Sus grados de pertenencia son {ip_text} "
+        f"en la reputación y {severity_text} en la severidad; {reading}",
+        "Aplicando el operador min, las activaciones de las nueve reglas "
+        f"son {activation_text}. La regla con mayor activación fue "
+        f"{rule_id}, que combina reputación {ip_label} con severidad "
+        f"{severity_label} y alcanza un grado de {degree:.2f}.",
+    ]
+    second = profile.get("second_rule")
+    if second:
+        second_id, second_ip, second_severity, second_degree = second
+        paragraphs.append(
+            f"La segunda activación en importancia fue {second_id} "
+            f"(reputación {second_ip} y severidad {second_severity}) con un "
+            f"grado de {second_degree:.2f}. Que dos reglas queden activas a "
+            "la vez es el comportamiento esperado del controlador: la "
+            "agregación de sus consecuentes evita un salto brusco en la "
+            "prioridad cuando la alerta se desplaza entre etiquetas vecinas "
+            "(Mamdani & Assilian, 1975)."
+        )
+    if profile["priority"] is not None:
+        paragraphs.append(
+            "La agregación de las reglas activadas y la defuzzificación por "
+            f"centroide producen la prioridad {profile['priority']:.2f} "
+            "registrada para esa alerta. El ejemplo muestra cómo dos "
+            "entradas graduales se traducen en un consecuente lingüístico y "
+            "en un valor operativo, sin necesidad de umbrales rígidos "
+            "(Zadeh, 1975; Ross, 2010)."
+        )
+    else:
+        paragraphs.append(
+            "La agregación de las reglas activadas y la defuzzificación por "
+            "centroide producen la prioridad final de la alerta. El ejemplo "
+            "muestra cómo dos entradas graduales se traducen en un "
+            "consecuente lingüístico y en un valor operativo, sin necesidad "
+            "de umbrales rígidos (Zadeh, 1975; Ross, 2010)."
+        )
+    return paragraphs
+
+
 def _analyze_dataset(df):
     """Calcula los indicadores dinámicos empleados en el documento."""
     count = int(len(df))
@@ -889,7 +1296,12 @@ def _section_abstract(ctx, styles):
         font_size=9, first_col_bold=True,
     )
     story.extend([
-        Paragraph("Tabla R.1. Indicadores principales del estudio.", styles["caption"]),
+        Paragraph(
+            "La Tabla 1 concentra los indicadores que resumen el estudio y "
+            "que se citan como referencia rápida en el resto del documento.",
+            styles["body_small"],
+        ),
+        Paragraph("Tabla 1. Indicadores principales del estudio.", styles["caption"]),
         table,
         Spacer(1, 0.3 * units.cm),
         Paragraph(
@@ -985,7 +1397,8 @@ def _section_introduction(ctx, styles):
         "Zadeh (1973) formuló el principio de incompatibilidad: a medida "
         "que aumenta la complejidad de un sistema, disminuye la capacidad "
         "humana para describirlo con precisión y, simultáneamente, de modo "
-        "significativo. En términos prácticos, una descripción exacta de "
+        "significativo (Zadeh, 1973). En términos prácticos, una "
+        "descripción exacta de "
         "cada posible ataque requiere un número inmanejable de reglas, "
         "mientras que una descripción demasiado simple pierde información "
         "relevante. La lógica difusa ocupa un punto intermedio: utiliza "
@@ -1000,7 +1413,8 @@ def _section_introduction(ctx, styles):
         "conjuntos difusos permiten que una observación pertenezca "
         "parcialmente a dos categorías y que la inferencia combine ambos "
         "grados. Esta representación es más cercana al razonamiento de un "
-        "analista que una sucesión de condicionales binarios.",
+        "analista que una sucesión de condicionales binarios "
+        "(Zadeh, 1973).",
         styles["body"],
     ))
     story.append(Paragraph(
@@ -1078,7 +1492,8 @@ def _section_theory(styles):
         "formalizó esta idea como una generalización del conjunto clásico. "
         "En un conjunto nítido, la pertenencia solo toma los valores 0 o 1; "
         "en un conjunto difuso, todos los valores intermedios son posibles "
-        "y expresan cuánto se aproxima x a la categoría representada.",
+        "y expresan cuánto se aproxima x a la categoría representada "
+        "(Zadeh, 1965).",
         styles["body"],
     ))
     story.append(Paragraph(
@@ -1100,7 +1515,7 @@ def _section_theory(styles):
         "conjuntista y permiten combinar condiciones en una regla. Otras "
         "variantes, como el producto algebraico o la suma probabilística, "
         "modifican la forma de la transición sin cambiar la estructura "
-        "general del razonamiento difuso.",
+        "general del razonamiento difuso (Zadeh, 1965; Ross, 2010).",
         styles["body"],
     ))
     story.append(Paragraph(
@@ -1110,7 +1525,7 @@ def _section_theory(styles):
         "reduce la carga cognitiva y facilita la comunicación entre el "
         "modelo y el analista. La precisión se conserva en los valores "
         "numéricos de entrada, mientras que la interpretación se expresa en "
-        "un vocabulario comprensible.",
+        "un vocabulario comprensible (Zadeh, 1975).",
         styles["body"],
     ))
     story.append(Paragraph(
@@ -1154,7 +1569,8 @@ def _section_theory(styles):
         "difusos: la Unión (A unión B) se calcula con el operador max, la "
         "Intersección (A intersección B) con el operador min, y el "
         "Complemento (no A) como 1 - mu_A(x). Estas operaciones permiten "
-        "combinar conceptos lingüísticos de forma intuitiva.",
+        "combinar conceptos lingüísticos de forma intuitiva "
+        "(Zadeh, 1965; Ross, 2010).",
         styles["body"],
     ))
     try:
@@ -1185,7 +1601,7 @@ def _section_theory(styles):
         "la asociación. Las relaciones permiten modelar proximidad, "
         "equivalencia, preferencia o causalidad gradual. En un sistema de "
         "reglas, la relación entre antecedentes y consecuentes se construye "
-        "a partir de la implicación difusa.",
+        "a partir de la implicación difusa (Zadeh, 1975).",
         styles["body"],
     ))
     story.append(Paragraph(
@@ -1229,7 +1645,8 @@ def _section_theory(styles):
         "reglas; la tercera, agregación; y la última, defuzzificación. Cada "
         "regla tiene la forma: si la reputación es buena y la severidad es "
         "baja, entonces la prioridad es baja. El operador AND se implementa "
-        "con mínimo o producto, según la variante seleccionada.",
+        "con mínimo o producto, según la variante seleccionada "
+        "(Mamdani &amp; Assilian, 1975).",
         styles["body"],
     ))
     story.append(Paragraph(
@@ -1274,7 +1691,7 @@ def _section_theory(styles):
         "objetivo que pondera la distancia al centroide por la pertenencia "
         "elevada al exponente de difusificación m. Valores de m cercanos a "
         "1 producen particiones casi nítidas; valores mayores aumentan el "
-        "solapamiento entre grupos.",
+        "solapamiento entre grupos (Bezdek, 1981).",
         styles["body"],
     ))
     story.append(Paragraph(
@@ -1366,7 +1783,9 @@ def _section_system(ctx, styles):
         "valor alto indica un origen conocido. La severidad resume el "
         "impacto potencial del evento. La prioridad integra ambas señales "
         "en una escala operativa de 0 a 100, donde los valores altos "
-        "demandan revisión inmediata.",
+        "demandan revisión inmediata. La Tabla 2 resume las variables de "
+        "entrada y salida con su universo de discurso y las etiquetas "
+        "lingüísticas asociadas.",
         styles["body"],
     ))
     variable_rows = [
@@ -1382,7 +1801,7 @@ def _section_system(ctx, styles):
          "Grupos FCM", "Agrupamiento difuso"],
     ]
     story.append(Paragraph(
-        "Tabla 3.1. Variables del sistema y su función.", styles["caption"],
+        "Tabla 2. Variables del sistema y su función.", styles["caption"],
     ))
     story.append(_grid_table(
         ["Variable", "Rol", "Universo", "Etiquetas", "Membresía"],
@@ -1438,7 +1857,8 @@ def _section_system(ctx, styles):
     story.append(Paragraph("3.3 Base de Reglas", styles["heading2"]))
     story.append(Paragraph(
         "La base contiene nueve reglas que cubren las tres etiquetas de "
-        "cada antecedente. La tabla 3.2 muestra el consecuente para cada "
+        "cada antecedente. La Tabla 3 presenta la matriz de las 9 reglas y "
+        "el consecuente para cada "
         "combinación. La lectura es directa: si la reputación es buena y la "
         "severidad es baja, la prioridad es baja; si la reputación es mala "
         "y la severidad es crítica, la prioridad es urgente. Las reglas con "
@@ -1452,7 +1872,7 @@ def _section_system(ctx, styles):
         ["Mala", "Media", "Urgente", "Urgente"],
     ]
     story.append(Paragraph(
-        "Tabla 3.2. Base de reglas 3x3: consecuente de prioridad según "
+        "Tabla 3. Base de reglas 3x3: consecuente de prioridad según "
         "reputación y severidad.", styles["caption"],
     ))
     story.append(_grid_table(
@@ -1465,16 +1885,77 @@ def _section_system(ctx, styles):
     ))
     story.append(Spacer(1, 0.25 * units.cm))
     story.append(Paragraph(
-        "Las reglas se evalúan con el operador AND seleccionado. En Max-Min "
+        "Cada celda de la matriz corresponde a una regla IF-THEN. Las nueve "
+        "reglas se numeran de R1 a R9 en el orden de lectura de la Tabla 3: "
+        "de la reputación buena a la mala y, dentro de cada fila, de la "
+        "severidad baja a la crítica. A continuación se detalla el "
+        "significado de cada regla y la acción operativa que sugiere su "
+        "consecuente.", styles["body"],
+    ))
+    for rule_title, rule_text in RULE_EXPLANATIONS:
+        story.append(Paragraph(
+            f"<b>{rule_title}.</b> {rule_text}", styles["body"],
+        ))
+    story.append(Paragraph(_rules_activation_paragraph(), styles["body"]))
+    story.append(Paragraph(
+        _r9_activation_paragraph(ctx["df"]), styles["body"],
+    ))
+    story.append(Paragraph(
+        "Las reglas se evalúan con el operador AND seleccionado "
+        "(Mamdani &amp; Assilian, 1975). En Max-Min "
         "cada regla se activa con el mínimo de sus antecedentes; en "
         "Max-Product se activa con el producto. Después, las salidas de las "
         "nueve reglas se agregan con el máximo y se defuzzifica el área "
         "resultante. La simetría de la tabla no implica simetría de la "
         "salida: las funciones de membresía y el centroide determinan la "
-        "prioridad final. El anexo A presenta la lista completa de reglas "
-        "con su interpretación operativa.",
+        "prioridad final. El anexo A reúne las mismas reglas en una tabla "
+        "de consulta rápida para el analista.",
         styles["body"],
     ))
+    story.append(Paragraph(
+        "<b>Criterios de diseño de la base.</b> La base se construyó con "
+        "tres criterios explícitos. El primero es la cobertura: las tres "
+        "etiquetas de cada antecedente se combinan en las nueve celdas de la "
+        "matriz, de modo que cualquier par de valores activa al menos una "
+        "regla con grado distinto de cero. El segundo es la monotonía: al "
+        "empeorar la reputación o al aumentar la severidad, el consecuente "
+        "nunca mejora y la prioridad solo puede mantenerse o crecer. El "
+        "tercero es la legibilidad operativa: cada consecuente se traduce en "
+        "una acción concreta del centro de operaciones, de manera que la "
+        "regla activada pueda explicarse sin conocer la implementación "
+        "(Castillo, 2020).",
+        styles["body"],
+    ))
+    story.append(Paragraph(
+        "<b>Lectura de la matriz.</b> Como resultado de esos criterios, la "
+        "columna de severidad crítica nunca produce prioridad baja y la fila "
+        "de reputación buena nunca produce prioridad urgente. La asimetría "
+        "es intencional: refleja el supuesto de que un evento crítico, "
+        "incluso desde un origen confiable, merece revisión, mientras que un "
+        "evento trivial desde un origen hostil eleva la sospecha sin exigir "
+        "respuesta inmediata.",
+        styles["body"],
+    ))
+    story.append(Paragraph(
+        "<b>Acciones operativas por consecuente.</b> Cada nivel de "
+        "prioridad se asocia a una respuesta distinta del equipo de "
+        "seguridad:",
+        styles["body"],
+    ))
+    for text in (
+        "Prioridad Baja (R1, R2, R4): registrar el evento, mantenerlo en "
+        "observación y no interrumpir la cola de análisis.",
+        "Prioridad Media (R3, R5, R7): revisión programada, verificación de "
+        "contexto y seguimiento del origen durante el turno.",
+        "Prioridad Urgente (R6, R8, R9): escalamiento inmediato, bloqueo "
+        "preventivo del origen y análisis forense de la evidencia.",
+    ):
+        story.append(Paragraph(text, styles["bullet"], bulletText="-"))
+    example_paragraphs = _activation_example_paragraphs(ctx["df"])
+    for index, text in enumerate(example_paragraphs):
+        if index == 0:
+            text = "<b>Ejemplo de activación.</b> " + text
+        story.append(Paragraph(text, styles["body"]))
     story.append(CondPageBreak(8.0 * units.cm))
     story.append(Paragraph(
         "3.3.1 Matriz de Relación Difusa R: X x Y -> [0, 1]",
@@ -1485,7 +1966,7 @@ def _section_system(ctx, styles):
         "R(x,y) = min(mu_A(x), mu_B(y)), donde A y B son los conjuntos "
         "antecedentes de una regla. Esta matriz es la base de la Regla de "
         "Inferencia Composicional de Zadeh, donde la salida B se obtiene "
-        "como B = A o R aplicando composición max-min.",
+        "como B = A o R aplicando composición max-min (Zadeh, 1975).",
         styles["body"],
     ))
     try:
@@ -1514,7 +1995,7 @@ def _section_system(ctx, styles):
         "Streamlit para mostrar tablas y gráficas, y la capa de reportes "
         "compone el PDF. Cada capa depende de la anterior mediante "
         "funciones pequeñas, lo que reduce el acoplamiento y facilita las "
-        "pruebas.",
+        "pruebas. La Tabla 4 organiza las capas y su responsabilidad.",
         styles["body"],
     ))
     architecture_rows = [
@@ -1534,7 +2015,7 @@ def _section_system(ctx, styles):
          "índice, referencias y anexos."],
     ]
     story.append(Paragraph(
-        "Tabla 3.3. Capas y responsabilidades de la arquitectura.",
+        "Tabla 4. Capas y responsabilidades de la arquitectura.",
         styles["caption"],
     ))
     story.append(_grid_table(
@@ -1610,8 +2091,8 @@ def _section_results(ctx, styles):
     story.append(Paragraph(
         "El corpus del reporte contiene registros de alertas con "
         "identificador, reputación del origen, severidad, tipo de ataque y "
-        "prioridades calculadas. La tabla 4.1 muestra las primeras cinco "
-        "filas. La tabla 4.2 resume la distribución de las variables "
+        "prioridades calculadas. La Tabla 5 muestra las primeras cinco "
+        "filas y la Tabla 6 resume la distribución de las variables "
         f"numéricas. En total se analizaron {stats['count']} alertas, con "
         f"una reputación promedio de {stats['ip']:.2f} y una severidad "
         f"promedio de {stats['severity']:.2f}.",
@@ -1620,13 +2101,13 @@ def _section_results(ctx, styles):
     sample = _dataframe_table(df.head(5), styles, max_rows=5, font_size=6.9)
     if sample is not None:
         story.append(Paragraph(
-            "Tabla 4.1. Primeras cinco alertas del dataset.",
+            "Tabla 5. Primeras cinco alertas del dataset.",
             styles["caption"],
         ))
         story.append(sample)
     else:
         story.append(Paragraph(
-            "No hay registros disponibles para mostrar en la tabla 4.1.",
+            "No hay registros disponibles para mostrar en la Tabla 5.",
             styles["body"],
         ))
 
@@ -1650,7 +2131,14 @@ def _section_results(ctx, styles):
                 _format_stat(values.max()),
             ])
     story.append(Paragraph(
-        "Tabla 4.2. Estadística descriptiva de las variables numéricas.",
+        "La Tabla 6 concentra la estadística descriptiva de las variables "
+        "numéricas del corpus (media, mediana, desviación estándar, mínimo "
+        "y máximo) y permite comparar la escala de las prioridades con la "
+        "de los antecedentes del controlador.",
+        styles["body"],
+    ))
+    story.append(Paragraph(
+        "Tabla 6. Estadística descriptiva de las variables numéricas.",
         styles["caption"],
     ))
     story.append(_grid_table(
@@ -1664,7 +2152,7 @@ def _section_results(ctx, styles):
     ))
     story.append(Spacer(1, 0.2 * units.cm))
     story.append(Paragraph(
-        "La tabla permite contrastar el centro de las distribuciones y su "
+        "La Tabla 6 permite contrastar el centro de las distribuciones y su "
         "dispersión. Una desviación estándar alta indica que las alertas no "
         "se concentran en una única franja de riesgo; una mediana cercana a "
         "la media sugiere una distribución relativamente simétrica. Estos "
@@ -1678,7 +2166,8 @@ def _section_results(ctx, styles):
     ))
     story.append(Paragraph(
         "La inferencia se aplicó a cada registro con las funciones de "
-        "membresía y la base de nueve reglas. La figura 4.1 muestra la "
+        "membresía y la base de nueve reglas del capítulo 3 "
+        "(Mamdani &amp; Assilian, 1975). La figura 4.1 muestra la "
         "superficie de decisión calculada sobre una malla de 20 por 20 "
         "puntos entre 0 y 10. Cada punto de la malla se evaluó con "
         "fl.evaluate_alert, de modo que la superficie representa el "
@@ -1723,8 +2212,9 @@ def _section_results(ctx, styles):
     story.append(Paragraph(
         "Ambas composiciones utilizan la misma base de reglas y las mismas "
         "funciones de membresía. La diferencia está en el operador AND: "
-        "Max-Min usa el mínimo y Max-Product el producto algebraico. "
-        "La tabla 4.3 compara los estadísticos de las dos prioridades. La "
+        "Max-Min usa el mínimo y Max-Product el producto algebraico "
+        "(Ross, 2010). "
+        "La Tabla 7 compara los estadísticos de las dos prioridades. La "
         "columna de diferencia absoluta se calcula como el valor absoluto "
         "de la resta entre ambas composiciones para cada métrica.",
         styles["body"],
@@ -1753,7 +2243,7 @@ def _section_results(ctx, styles):
         )),
     ])
     story.append(Paragraph(
-        "Tabla 4.3. Comparación estadística entre Max-Min y Max-Product.",
+        "Tabla 7. Comparación estadística entre Max-Min y Max-Product.",
         styles["caption"],
     ))
     story.append(_grid_table(
@@ -1796,7 +2286,7 @@ def _section_results(ctx, styles):
         "pueden tener colas distintas y, por tanto, implicar cargas "
         "operativas diferentes. En la interpretación no basta con comparar "
         "promedios: también deben revisarse la mediana, la dispersión y el "
-        "número de casos que cruzan el umbral de 70. La tabla 4.3 reúne "
+        "número de casos que cruzan el umbral de 70. La Tabla 7 reúne "
         "esos elementos para evitar una conclusión basada en una sola "
         "cifra.", styles["body"],
     ))
@@ -1807,9 +2297,10 @@ def _section_results(ctx, styles):
     story.append(Paragraph(
         "El modelo Sugeno (Takagi-Sugeno-Kang) reemplaza los consecuentes "
         "difusos por funciones lineales de las entradas, resultando en un "
-        "sistema más eficiente computacionalmente. Para una muestra "
-        "aleatoria de 5 alertas del dataset, se comparan los resultados "
-        "de ambos motores.", styles["body"],
+        "sistema más eficiente computacionalmente (Takagi &amp; Sugeno, "
+        "1985). Para una muestra aleatoria de 5 alertas del dataset, se "
+        "comparan los resultados de ambos motores: la Tabla 8 presenta la "
+        "prioridad calculada por cada uno.", styles["body"],
     ))
     try:
         sugeno_rows = []
@@ -1833,7 +2324,7 @@ def _section_results(ctx, styles):
             ])
         if sugeno_rows:
             story.append(Paragraph(
-                "Tabla 4.3.1. Comparación de prioridades Mamdani y Sugeno "
+                "Tabla 8. Comparación de prioridades Mamdani y Sugeno "
                 "en cinco alertas.", styles["caption"],
             ))
             story.append(_grid_table(
@@ -1868,7 +2359,8 @@ def _section_results(ctx, styles):
     ))
     story.append(Paragraph(
         "Fuzzy C-Means se ejecutó con tres clústeres, exponente de "
-        "difusificación 2.0 y un máximo de 1000 iteraciones. Las variables "
+        "difusificación 2.0 y un máximo de 1000 iteraciones "
+        "(Bezdek, 1981). Las variables "
         "de entrada fueron reputación de la IP y severidad del evento. La "
         "figura 4.3 muestra la asignación de las alertas y la posición de "
         "los centroides. El color representa el clúster con mayor grado de "
@@ -1909,7 +2401,7 @@ def _section_results(ctx, styles):
         else:
             fpc_interpretation += (
                 "Este valor indica solapamiento entre perfiles y debe "
-                "interpretarse junto con la tabla de resúmenes."
+                "interpretarse con cautela."
             )
     story.append(Paragraph(
         fpc_interpretation + " El FPC es una medida de nitidez de la "
@@ -1925,7 +2417,14 @@ def _section_results(ctx, styles):
         )
         if summary_table is not None:
             story.append(Paragraph(
-                "Tabla 4.4. Resumen de alertas y promedios por clúster.",
+                "La Tabla 9 resume, para cada clúster, la cantidad de "
+                "alertas y los promedios de reputación, severidad y "
+                "prioridad, lo que permite construir los perfiles de riesgo "
+                "descritos en el capítulo 2.",
+                styles["body"],
+            ))
+            story.append(Paragraph(
+                "Tabla 9. Resumen de alertas y promedios por clúster.",
                 styles["caption"],
             ))
             story.append(summary_table)
@@ -1973,7 +2472,10 @@ def _section_results(ctx, styles):
     story.append(Paragraph(
         "Al cruzar los clústeres difusos con la columna Tipo_Ataque, es "
         "posible identificar qué tipos de amenazas concentran cada perfil, "
-        "permitiendo diseñar estrategias de defensa diferenciadas.",
+        "permitiendo diseñar estrategias de defensa diferenciadas. La "
+        "Tabla 10 presenta la contingencia entre el clúster asignado y el "
+        "tipo de ataque, de modo que cada celda indica cuántas alertas "
+        "comparten ambas etiquetas.",
         styles["body"],
     ))
     clustered = ctx.get("clustered")
@@ -1994,7 +2496,7 @@ def _section_results(ctx, styles):
             )
             if contingency_table is not None:
                 story.append(Paragraph(
-                    "Tabla 4.4.1. Contingencia entre clúster difuso y tipo "
+                    "Tabla 10. Contingencia entre clúster difuso y tipo "
                     "de ataque.", styles["caption"],
                 ))
                 story.append(contingency_table)
@@ -2021,7 +2523,8 @@ def _section_results(ctx, styles):
     story.append(Paragraph(
         "Fuzzy C-Means asume clústeres esféricos, lo cual puede ser "
         "restrictivo cuando las variables tienen varianzas muy distintas. "
-        "Gustafson-Kessel (1979) generaliza FCM usando la distancia de "
+        "Gustafson-Kessel (Gustafson &amp; Kessel, 1979) generaliza FCM "
+        "usando la distancia de "
         "Mahalanobis: d^2(x, v_i) = (x - v_i)^T A_i (x - v_i), con la "
         "restricción det(A_i) = rho_i. Esto permite detectar clusters "
         "elipsoidales, más realistas en ciberseguridad donde la severidad "
@@ -2143,7 +2646,14 @@ def _section_results(ctx, styles):
         ["Tipo de ataque dominante", stats["attack"]],
     ]
     story.append(Paragraph(
-        "Tabla 4.5. Síntesis dinámica de indicadores y lectura operativa.",
+        "La Tabla 11 sintetiza los indicadores principales junto con la "
+        "lectura operativa que se desprende de los umbrales definidos: "
+        "nivel de amenaza por prioridad, prioridades medias, reputación, "
+        "severidad, coeficiente de partición y tipo de ataque dominante.",
+        styles["body"],
+    ))
+    story.append(Paragraph(
+        "Tabla 11. Síntesis dinámica de indicadores y lectura operativa.",
         styles["caption"],
     ))
     story.append(_grid_table(
@@ -2272,7 +2782,8 @@ def _section_conclusions(ctx, styles):
         "comparación de composiciones y un agrupamiento Fuzzy C-Means en un "
         "flujo reproducible de análisis. La lógica difusa permitió modelar "
         "la reputación y la severidad como variables graduales, evitando "
-        "fronteras arbitrarias entre categorías. La base de nueve reglas "
+        "fronteras arbitrarias entre categorías (Zadeh, 1965). La base de "
+        "nueve reglas "
         "mantuvo la interpretabilidad e hizo posible explicar cada "
         "consecuente con lenguaje operativo.",
         styles["body"],
@@ -2465,6 +2976,9 @@ def _section_references(styles):
         "191-203.",
         "Castillo, O. (2020). Sistemas difusos inteligentes: fundamentos, "
         "diseño e implementación. Springer.",
+        "Gustafson, D. E., & Kessel, W. C. (1979). Fuzzy clustering with a "
+        "fuzzy covariance matrix. En Proceedings of the IEEE Conference on "
+        "Decision and Control (pp. 761-766). IEEE.",
         "Klir, G. J., & Yuan, B. (1995). Fuzzy sets and fuzzy logic: Theory "
         "and applications. Prentice Hall.",
         "Mamdani, E. H. (1974). Application of fuzzy algorithms for control "
@@ -2477,11 +2991,17 @@ def _section_references(styles):
         "human-centric computing. Wiley-IEEE Press.",
         "Ross, T. J. (2010). Fuzzy logic with engineering applications "
         "(3rd ed.). Wiley.",
+        "Takagi, T., & Sugeno, M. (1985). Fuzzy identification of systems "
+        "and its applications to modeling and control. IEEE Transactions "
+        "on Systems, Man, and Cybernetics, SMC-15(1), 116-132.",
         "Zadeh, L. A. (1965). Fuzzy sets. Information and Control, 8(3), "
         "338-353.",
         "Zadeh, L. A. (1973). Outline of a new approach to the analysis of "
         "complex systems and decision processes. IEEE Transactions on "
         "Systems, Man, and Cybernetics, SMC-3(1), 28-44.",
+        "Zadeh, L. A. (1975). The concept of a linguistic variable and its "
+        "application to approximate reasoning—I. Information Sciences, "
+        "8(3), 199-249.",
     ]
     for reference in references:
         story.append(Paragraph(_clean_text(reference), styles["reference"]))
@@ -2523,7 +3043,13 @@ def _section_annexes(styles):
          "Máxima combinación de riesgo; activar respuesta."],
     ]
     story.append(Paragraph(
-        "Tabla A.1. Reglas IF-THEN del controlador Mamdani.",
+        "La Tabla 12 enumera las nueve reglas con su antecedente, su "
+        "consecuente y una interpretación operativa que puede usarse como "
+        "guía de triage.",
+        styles["body"],
+    ))
+    story.append(Paragraph(
+        "Tabla 12. Reglas IF-THEN del controlador Mamdani.",
         styles["caption"],
     ))
     story.append(_grid_table(
